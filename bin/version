@@ -1,0 +1,27 @@
+#!/bin/bash
+set -e
+
+# prints the version to build, derived from the latest stable x.y.z tag reachable from HEAD:
+#   HEAD is tagged x.y.z -> x.y.z
+#   otherwise            -> x.y.(z+1)-pre.<commits since the tag>.g<short sha>, e.g. 10.0.3-pre.5.g1a2b3c4
+#                           (the 'g' keeps the identifier valid SemVer if the SHA is all digits with a leading 0)
+# prerelease tags (anything containing a '-') are ignored when looking for the latest tag
+
+describe=$(git describe --tags --long --match '[0-9]*.[0-9]*.[0-9]*' --exclude '*-*')
+
+if [[ ! "${describe}" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)-([0-9]+)-g([0-9a-f]+)$ ]]; then
+  echo "unable to derive a version from '${describe}'" >&2
+  exit 1
+fi
+
+major="${BASH_REMATCH[1]}"
+minor="${BASH_REMATCH[2]}"
+patch="${BASH_REMATCH[3]}"
+height="${BASH_REMATCH[4]}"
+sha="${BASH_REMATCH[5]}"
+
+if [ "${height}" -eq 0 ]; then
+  echo "${major}.${minor}.${patch}"
+else
+  echo "${major}.${minor}.$((patch + 1))-pre.${height}.g${sha}"
+fi
