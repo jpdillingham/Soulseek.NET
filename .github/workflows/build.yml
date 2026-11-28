@@ -56,14 +56,17 @@ jobs:
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v4 # required by sonarscanner
+        if: github.event_name != 'release'
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Install dotnet-sonarscanner
+        if: github.event_name != 'release'
         run: dotnet tool install --global dotnet-sonarscanner --version 11.2.1
 
       - name: Begin Sonar analysis
+        if: github.event_name != 'release'
         env:
           TOKEN_SONARCLOUD: ${{ secrets.TOKEN_SONARCLOUD }}
         run: |
@@ -116,6 +119,7 @@ jobs:
           exit 1
 
       - name: End Sonar analysis
+        if: github.event_name != 'release'
         env:
           TOKEN_SONARCLOUD: ${{ secrets.TOKEN_SONARCLOUD }}
         run: |
