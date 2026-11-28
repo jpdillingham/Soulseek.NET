@@ -17,11 +17,11 @@ fi
 major="${BASH_REMATCH[1]}"
 minor="${BASH_REMATCH[2]}"
 patch="${BASH_REMATCH[3]}"
-height="${BASH_REMATCH[4]}"
+commits_since_tag="${BASH_REMATCH[4]}"
 sha="${BASH_REMATCH[5]}"
 
-if [ "${height}" -eq 0 ]; then
+if [ "${commits_since_tag}" -eq 0 ]; then
   echo "${major}.${minor}.${patch}"
 else
-  echo "${major}.${minor}.$((patch + 1))-pre.${height}.g${sha}"
+  echo "${major}.${minor}.$((patch + 1))-pre.${commits_since_tag}.g${sha}"
 fi
