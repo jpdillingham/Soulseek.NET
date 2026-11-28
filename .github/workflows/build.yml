@@ -42,6 +42,19 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Set version
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            version="${TAG}"
+          else
+            version=$(bash ./bin/version)
+          fi
+
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@v4 # required by sonarscanner
         with:
           distribution: temurin
