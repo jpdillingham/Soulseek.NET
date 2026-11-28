@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-# prints the version to build, derived from the latest stable x.y.z tag reachable from HEAD:
+# prints the version derived from the latest stable x.y.z tag reachable from HEAD:
 #   HEAD is tagged x.y.z -> x.y.z
 #   otherwise            -> x.y.(z+1)-pre.<commits since the tag>.g<short sha>, e.g. 10.0.3-pre.5.g1a2b3c4
 #                           (the 'g' keeps the identifier valid SemVer if the SHA is all digits with a leading 0)
