@@ -91,7 +91,7 @@ jobs:
             /d:sonar.token="${TOKEN_SONARCLOUD}"
 
       - name: Build
-        run: bash ./bin/build
+        run: bash ./bin/build --version "${{ steps.version.outputs.version }}"
 
       - name: Test
         env:
