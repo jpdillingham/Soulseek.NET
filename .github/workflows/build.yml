@@ -132,3 +132,30 @@ jobs:
           token: ${{ secrets.TOKEN_CODECOV_SOULSEEKNET }}
           files: tests/opencover.xml
           fail_ci_if_error: true
+
+      - name: Stage artifacts
+        if: github.ref == 'refs/heads/master' || github.event_name == 'release'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p dist
+
+          cp src/bin/Release/Soulseek.*.nupkg src/bin/Release/Soulseek.*.snupkg dist/
+
+          for dir in src/bin/Release/netstandard*/; do
+            tfm=$(basename "${dir}")
+            cp "${dir}Soulseek.dll" "dist/Soulseek-${VERSION}-${tfm}.dll"
+            cp "${dir}Soulseek.pdb" "dist/Soulseek-${VERSION}-${tfm}.pdb"
+            cp "${dir}Soulseek.xml" "dist/Soulseek-${VERSION}-${tfm}.xml"
+          done
+
+          ls -l dist
+
+      - name: Upload artifacts
+        if: github.ref == 'refs/heads/master' || github.event_name == 'release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Soulseek.NET-${{ steps.version.outputs.version }}
+          path: dist
+          if-no-files-found: error
+
