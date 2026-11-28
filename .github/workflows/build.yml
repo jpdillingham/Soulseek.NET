@@ -1,9 +1,21 @@
 name: build
 
+# pull request      -> build, test, sonar
+# push to master    -> build, test, sonar, publish a prerelease package to GitHub Packages
+# release published -> build, test, attach binaries to the GitHub release, publish to GitHub Packages and nuget.org
+#
+# to release, create and publish a release in the GitHub UI with a new x.y.z (or x.y.z-suffix) tag on master.
+# the tag is the version; there's no need to bump anything in the repo first
+
 on:
   push:
     branches: [ master ]
   pull_request:
+  release:
+    types: [ published ]
+
+permissions:
+  contents: read
 
 env:
   TEST_ATTEMPTS: 3
@@ -12,6 +24,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Check required secrets
         env:
@@ -188,3 +202,60 @@ jobs:
             --no-symbols \
             --skip-duplicate
 
+  release:
+    name: Publish Release
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'release'
+    permissions:
+      contents: write     # upload release assets
+      packages: write     # push to GitHub Packages
+      id-token: write     # OIDC token for build attestation and nuget.org trusted publishing
+      attestations: write # store build attestations on the repository
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: Soulseek.NET-${{ env.VERSION }}
+          path: dist
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            dist/*.dll
+            dist/*.nupkg
+            dist/*.snupkg
+
+      - name: Attach artifacts to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Push to GitHub Packages
+        run: |
+          dotnet nuget push "dist/Soulseek.${VERSION}.nupkg" \
+            --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" \
+            --api-key "${{ secrets.GITHUB_TOKEN }}" \
+            --no-symbols \
+            --skip-duplicate
+
+      - name: Log in to nuget.org
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: jpdillingham
+
+      - name: Push to nuget.org
+        run: |
+          dotnet nuget push "dist/Soulseek.${VERSION}.nupkg" \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
+            --skip-duplicate
