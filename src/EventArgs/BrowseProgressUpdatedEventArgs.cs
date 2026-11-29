@@ -40,7 +40,7 @@ namespace Soulseek
             BytesTransferred = bytesTransferred;
             Size = size;
             BytesRemaining = Size - BytesTransferred;
-            PercentComplete = (BytesTransferred / (double)Size) * 100d;
+            PercentComplete = Size > 0 ? (BytesTransferred / (double)Size) * 100d : 0; // avoid NaN for empty responses
         }
 
         /// <summary>
