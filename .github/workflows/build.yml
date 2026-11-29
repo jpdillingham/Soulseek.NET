@@ -195,10 +195,12 @@ jobs:
           path: dist
 
       - name: Push to GitHub Packages
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           dotnet nuget push "dist/Soulseek.${VERSION}.nupkg" \
             --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" \
-            --api-key "${{ secrets.GITHUB_TOKEN }}" \
+            --api-key "${NUGET_AUTH_TOKEN}" \
             --no-symbols \
             --skip-duplicate
 
@@ -240,10 +242,12 @@ jobs:
         run: gh release upload "${TAG}" dist/* --repo "${GITHUB_REPOSITORY}" --clobber
 
       - name: Push to GitHub Packages
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           dotnet nuget push "dist/Soulseek.${VERSION}.nupkg" \
             --source "https://nuget.pkg.github.com/${GITHUB_REPOSITORY_OWNER}/index.json" \
-            --api-key "${{ secrets.GITHUB_TOKEN }}" \
+            --api-key "${NUGET_AUTH_TOKEN}" \
             --no-symbols \
             --skip-duplicate
 
@@ -254,8 +258,10 @@ jobs:
           user: jpdillingham
 
       - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
         run: |
           dotnet nuget push "dist/Soulseek.${VERSION}.nupkg" \
             --source https://api.nuget.org/v3/index.json \
-            --api-key "${{ steps.nuget.outputs.NUGET_API_KEY }}" \
+            --api-key "${NUGET_API_KEY}" \
             --skip-duplicate
