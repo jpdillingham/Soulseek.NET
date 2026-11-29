@@ -162,6 +162,53 @@ namespace Soulseek.Tests.Unit
         }
 
         [Trait("Category", "TryDiscard")]
+        [Theory(DisplayName = "TryDiscard disposes RawSearchResponse stream when discarding"), AutoData]
+        public void TryDiscard_Disposes_RawSearchResponse_Stream_When_Discarding(int responseToken, string username, int token, string query)
+        {
+            var cache = GetCacheMock();
+            var (responder, _) = GetFixture(new SoulseekClientOptions(searchResponseCache: cache.Object));
+
+            var stream = new TrackingDisposeStream(new byte[1234]);
+            var searchResponse = new RawSearchResponse(1234L, stream);
+
+            (string Username, int Token, string Query, SearchResponse SearchResponse) record = (username, token, query, searchResponse);
+
+            cache.Setup(m => m.TryRemove(responseToken, out record))
+                .Returns(true);
+
+            var removed = responder.TryDiscard(responseToken);
+
+            Assert.True(removed);
+            Assert.True(stream.WasDisposed);
+        }
+
+        [Trait("Category", "TryDiscard")]
+        [Theory(DisplayName = "TryDiscard does not throw and raises ResponseDeliveryFailed if disposing RawSearchResponse stream throws"), AutoData]
+        public void TryDiscard_Does_Not_Throw_And_Raises_ResponseDeliveryFailed_If_Disposing_RawSearchResponse_Stream_Throws(int responseToken, string username, int token, string query)
+        {
+            var cache = GetCacheMock();
+            var (responder, _) = GetFixture(new SoulseekClientOptions(searchResponseCache: cache.Object));
+
+            var searchResponse = new RawSearchResponse(1234L, new FaultyDisposeStream(new byte[1234]));
+
+            (string Username, int Token, string Query, SearchResponse SearchResponse) record = (username, token, query, searchResponse);
+
+            cache.Setup(m => m.TryRemove(responseToken, out record))
+                .Returns(true);
+
+            SearchRequestResponseEventArgs args = null;
+            responder.ResponseDeliveryFailed += (sender, e) => args = e;
+
+            var removed = false;
+            var ex = Record.Exception(() => removed = responder.TryDiscard(responseToken));
+
+            Assert.Null(ex);
+            Assert.True(removed);
+            Assert.NotNull(args);
+            Assert.Equal(searchResponse, args.SearchResponse);
+        }
+
+        [Trait("Category", "TryDiscard")]
         [Theory(DisplayName = "TryDiscard returns false if not cached"), AutoData]
         public void TryDiscard_Returns_False_If_Not_Cached(int responseToken)
         {

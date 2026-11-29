@@ -118,17 +118,29 @@ namespace Soulseek
         /// </summary>
         public void Cancel()
         {
-            ReaderWriterLock.EnterWriteLock();
+            if (Disposed)
+            {
+                return;
+            }
 
             try
             {
-                SearchTimeoutTimer.Stop();
-                State = SearchStates.Completed | SearchStates.Cancelled;
-                TaskCompletionSource.TrySetException(new OperationCanceledException());
+                ReaderWriterLock.EnterWriteLock();
+
+                try
+                {
+                    SearchTimeoutTimer.Stop();
+                    State = SearchStates.Completed | SearchStates.Cancelled;
+                    TaskCompletionSource.TrySetException(new OperationCanceledException());
+                }
+                finally
+                {
+                    ReaderWriterLock.ExitWriteLock();
+                }
             }
-            finally
+            catch (ObjectDisposedException)
             {
-                ReaderWriterLock.ExitWriteLock();
+                // noop; the search was disposed concurrently (e.g. a client disconnect racing the end of the search)
             }
         }
 
@@ -138,17 +150,29 @@ namespace Soulseek
         /// <param name="state">The terminal state of the search.</param>
         public void Complete(SearchStates state)
         {
-            ReaderWriterLock.EnterWriteLock();
+            if (Disposed)
+            {
+                return;
+            }
 
             try
             {
-                SearchTimeoutTimer.Stop();
-                State = SearchStates.Completed | state;
-                TaskCompletionSource.TrySetResult(0);
+                ReaderWriterLock.EnterWriteLock();
+
+                try
+                {
+                    SearchTimeoutTimer.Stop();
+                    State = SearchStates.Completed | state;
+                    TaskCompletionSource.TrySetResult(0);
+                }
+                finally
+                {
+                    ReaderWriterLock.ExitWriteLock();
+                }
             }
-            finally
+            catch (ObjectDisposedException)
             {
-                ReaderWriterLock.ExitWriteLock();
+                // noop; the search was disposed concurrently (e.g. the timeout timer firing as the search ends)
             }
         }
 

@@ -594,11 +594,79 @@ namespace Soulseek.Tests.Unit.Messaging.Handlers
             Assert.Null(ex);
         }
 
+        [Trait("Category", "SearchRequest")]
+        [Theory(DisplayName = "Disposes RawSearchResponse stream after write"), AutoData]
+        public void Disposes_RawSearchResponse_Stream_After_Write(string username, IPEndPoint endpoint, int token, string query)
+        {
+            var length = 1234L;
+            var stream = new TrackingDisposeStream();
+            var rawResponse = new RawSearchResponse(length, stream);
+
+            var options = new SoulseekClientOptions(
+                searchResponseResolver: (user, tok, searchQuery) => Task.FromResult<SearchResponse>(rawResponse));
+
+            var (handler, mocks) = GetFixture(username, endpoint, options);
+
+            var message = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.SearchRequest)
+                .WriteInteger(token)
+                .WriteString(query)
+                .Build();
+
+            handler.HandleMessageRead(mocks.PeerConnection.Object, message);
+
+            Assert.True(stream.Disposed);
+        }
+
+        [Trait("Category", "SearchRequest")]
+        [Theory(DisplayName = "Disposes RawSearchResponse stream when write throws"), AutoData]
+        public void Disposes_RawSearchResponse_Stream_When_Write_Throws(string username, IPEndPoint endpoint, int token, string query)
+        {
+            var length = 1234L;
+            var stream = new TrackingDisposeStream();
+            var rawResponse = new RawSearchResponse(length, stream);
+
+            var options = new SoulseekClientOptions(
+                searchResponseResolver: (user, tok, searchQuery) => Task.FromResult<SearchResponse>(rawResponse));
+
+            var (handler, mocks) = GetFixture(username, endpoint, options);
+
+            mocks.PeerConnection.Setup(m => m.WriteAsync(
+                    It.IsAny<long>(),
+                    It.IsAny<System.IO.Stream>(),
+                    It.IsAny<Func<int, CancellationToken, Task<int>>>(),
+                    It.IsAny<Action<int, int, int>>(),
+                    It.IsAny<CancellationToken>()))
+                .Throws(new Exception("write failed"));
+
+            var message = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.SearchRequest)
+                .WriteInteger(token)
+                .WriteString(query)
+                .Build();
+
+            var ex = Record.Exception(() => handler.HandleMessageRead(mocks.PeerConnection.Object, message));
+
+            Assert.Null(ex);
+            Assert.True(stream.Disposed);
+        }
+
         private class FaultyDisposeStream : System.IO.MemoryStream
         {
             protected override void Dispose(bool disposing)
             {
                 throw new Exception("Dispose failed");
+            }
+        }
+
+        private class TrackingDisposeStream : System.IO.MemoryStream
+        {
+            public bool Disposed { get; private set; }
+
+            protected override void Dispose(bool disposing)
+            {
+                Disposed = true;
+                base.Dispose(disposing);
             }
         }
 
@@ -713,6 +781,55 @@ namespace Soulseek.Tests.Unit.Messaging.Handlers
             var ex = Record.Exception(() => handler.HandleMessageRead(mocks.PeerConnection.Object, message));
 
             Assert.Null(ex);
+        }
+
+        [Trait("Category", "BrowseRequest")]
+        [Theory(DisplayName = "Disposes RawBrowseResponse stream after write"), AutoData]
+        public void Disposes_RawBrowseResponse_Stream_After_Write(string username, IPEndPoint endpoint)
+        {
+            var length = 1234L;
+            var stream = new TrackingDisposeStream();
+            var rawResponse = new RawBrowseResponse(length, stream);
+
+            var options = new SoulseekClientOptions(
+                browseResponseResolver: (user, tok) => Task.FromResult<BrowseResponse>(rawResponse));
+
+            var (handler, mocks) = GetFixture(username, endpoint, options);
+
+            var message = new BrowseRequest().ToByteArray();
+
+            handler.HandleMessageRead(mocks.PeerConnection.Object, message);
+
+            Assert.True(stream.Disposed);
+        }
+
+        [Trait("Category", "BrowseRequest")]
+        [Theory(DisplayName = "Disposes RawBrowseResponse stream when write throws"), AutoData]
+        public void Disposes_RawBrowseResponse_Stream_When_Write_Throws(string username, IPEndPoint endpoint)
+        {
+            var length = 1234L;
+            var stream = new TrackingDisposeStream();
+            var rawResponse = new RawBrowseResponse(length, stream);
+
+            var options = new SoulseekClientOptions(
+                browseResponseResolver: (user, tok) => Task.FromResult<BrowseResponse>(rawResponse));
+
+            var (handler, mocks) = GetFixture(username, endpoint, options);
+
+            mocks.PeerConnection.Setup(m => m.WriteAsync(
+                    It.IsAny<long>(),
+                    It.IsAny<System.IO.Stream>(),
+                    It.IsAny<Func<int, CancellationToken, Task<int>>>(),
+                    It.IsAny<Action<int, int, int>>(),
+                    It.IsAny<CancellationToken>()))
+                .Throws(new Exception("write failed"));
+
+            var message = new BrowseRequest().ToByteArray();
+
+            var ex = Record.Exception(() => handler.HandleMessageRead(mocks.PeerConnection.Object, message));
+
+            Assert.Null(ex);
+            Assert.True(stream.Disposed);
         }
 
         [Trait("Category", "Diagnostic")]

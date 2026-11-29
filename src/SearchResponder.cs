@@ -86,6 +86,18 @@ namespace Soulseek
                     {
                         var (username, token, query, searchResponse) = response;
 
+                        if (searchResponse is RawSearchResponse raw)
+                        {
+                            try
+                            {
+                                raw.Stream.Dispose();
+                            }
+                            catch
+                            {
+                                // noop
+                            }
+                        }
+
                         Diagnostic.Debug($"Discarded cached search response {responseToken} to {username} for query '{query}' with token {token}");
                         ResponseDeliveryFailed?.Invoke(this, new SearchRequestResponseEventArgs(username, token, query, searchResponse));
                         return true;

@@ -102,6 +102,66 @@ namespace Soulseek.Tests.Unit
             s.Dispose();
         }
 
+        [Trait("Category", "Complete")]
+        [Fact(DisplayName = "Complete does not throw or change state if disposed")]
+        public void Complete_Does_Not_Throw_Or_Change_State_If_Disposed()
+        {
+            var s = new SearchInternal(new SearchQuery("foo"), SearchScope.Network, 42);
+            s.Dispose();
+
+            var ex = Record.Exception(() => s.Complete(SearchStates.TimedOut));
+
+            Assert.Null(ex);
+            Assert.Equal(SearchStates.None, s.State);
+        }
+
+        [Trait("Category", "Complete")]
+        [Fact(DisplayName = "Complete swallows ObjectDisposedException if disposed concurrently")]
+        public void Complete_Swallows_ObjectDisposedException_If_Disposed_Concurrently()
+        {
+            var s = new SearchInternal(new SearchQuery("foo"), SearchScope.Network, 42);
+
+            // dispose the lock without setting Disposed, simulating a Dispose() racing past the Disposed check
+            s.GetProperty<ReaderWriterLockSlim>("ReaderWriterLock").Dispose();
+
+            var ex = Record.Exception(() => s.Complete(SearchStates.TimedOut));
+
+            Assert.Null(ex);
+            Assert.Equal(SearchStates.None, s.State);
+
+            s.Dispose();
+        }
+
+        [Trait("Category", "Cancel")]
+        [Fact(DisplayName = "Cancel does not throw or change state if disposed")]
+        public void Cancel_Does_Not_Throw_Or_Change_State_If_Disposed()
+        {
+            var s = new SearchInternal(new SearchQuery("foo"), SearchScope.Network, 42);
+            s.Dispose();
+
+            var ex = Record.Exception(() => s.Cancel());
+
+            Assert.Null(ex);
+            Assert.Equal(SearchStates.None, s.State);
+        }
+
+        [Trait("Category", "Cancel")]
+        [Fact(DisplayName = "Cancel swallows ObjectDisposedException if disposed concurrently")]
+        public void Cancel_Swallows_ObjectDisposedException_If_Disposed_Concurrently()
+        {
+            var s = new SearchInternal(new SearchQuery("foo"), SearchScope.Network, 42);
+
+            // dispose the lock without setting Disposed, simulating a Dispose() racing past the Disposed check
+            s.GetProperty<ReaderWriterLockSlim>("ReaderWriterLock").Dispose();
+
+            var ex = Record.Exception(() => s.Cancel());
+
+            Assert.Null(ex);
+            Assert.Equal(SearchStates.None, s.State);
+
+            s.Dispose();
+        }
+
         [Trait("Category", "ResponseMeetsOptionCriteria")]
         [Fact(DisplayName = "Response filter returns true when FilterResponses option is false")]
         public void Response_Filter_Returns_True_When_FilterResponses_Option_Is_False()

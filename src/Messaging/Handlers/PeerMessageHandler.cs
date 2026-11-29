@@ -155,19 +155,24 @@ namespace Soulseek.Messaging.Handlers
 
                             if (peerSearchResponse is RawSearchResponse rawSearchResponse)
                             {
-                                await connection.WriteAsync(rawSearchResponse.Length, rawSearchResponse.Stream).ConfigureAwait(false);
-
                                 try
                                 {
-#if NETSTANDARD2_0
-                                    rawSearchResponse.Stream.Dispose();
-#else
-                                    await rawSearchResponse.Stream.DisposeAsync().ConfigureAwait(false);
-#endif
+                                    await connection.WriteAsync(rawSearchResponse.Length, rawSearchResponse.Stream).ConfigureAwait(false);
                                 }
-                                catch
+                                finally
                                 {
-                                    // noop
+                                    try
+                                    {
+#if NETSTANDARD2_0
+                                        rawSearchResponse.Stream.Dispose();
+#else
+                                        await rawSearchResponse.Stream.DisposeAsync().ConfigureAwait(false);
+#endif
+                                    }
+                                    catch
+                                    {
+                                        // noop
+                                    }
                                 }
                             }
                             else if (peerSearchResponse != null && peerSearchResponse.FileCount + peerSearchResponse.LockedFileCount > 0)
@@ -199,19 +204,24 @@ namespace Soulseek.Messaging.Handlers
 
                         if (browseResponse is RawBrowseResponse rawBrowseResponse)
                         {
-                            await connection.WriteAsync(rawBrowseResponse.Length, rawBrowseResponse.Stream).ConfigureAwait(false);
-
                             try
                             {
-#if NETSTANDARD2_0
-                                rawBrowseResponse.Stream.Dispose();
-#else
-                                await rawBrowseResponse.Stream.DisposeAsync().ConfigureAwait(false);
-#endif
+                                await connection.WriteAsync(rawBrowseResponse.Length, rawBrowseResponse.Stream).ConfigureAwait(false);
                             }
-                            catch
+                            finally
                             {
-                                // noop
+                                try
+                                {
+#if NETSTANDARD2_0
+                                    rawBrowseResponse.Stream.Dispose();
+#else
+                                    await rawBrowseResponse.Stream.DisposeAsync().ConfigureAwait(false);
+#endif
+                                }
+                                catch
+                                {
+                                    // noop
+                                }
                             }
                         }
                         else

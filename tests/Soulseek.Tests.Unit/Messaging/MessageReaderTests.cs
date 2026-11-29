@@ -320,6 +320,41 @@ namespace Soulseek.Tests.Unit.Messaging
         }
 
         [Trait("Category", "ReadBytes")]
+        [Fact(DisplayName = "ReadBytes throws MessageReadException given negative length")]
+        public void ReadBytes_Throws_MessageReadException_Given_Negative_Length()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.BrowseRequest)
+                .WriteBytes(new byte[] { 0x0, 0x1, 0x2 })
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg);
+
+            var ex = Record.Exception(() => reader.ReadBytes(-1));
+
+            Assert.NotNull(ex);
+            Assert.IsType<MessageReadException>(ex);
+        }
+
+        [Trait("Category", "ReadString")]
+        [Fact(DisplayName = "ReadString throws MessageReadException given negative length")]
+        public void ReadString_Throws_MessageReadException_Given_Negative_Length()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.BrowseRequest)
+                .WriteInteger(-1)
+                .WriteBytes(new byte[] { 0x0, 0x1, 0x2 })
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg);
+
+            var ex = Record.Exception(() => reader.ReadString());
+
+            Assert.NotNull(ex);
+            Assert.IsType<MessageReadException>(ex);
+        }
+
+        [Trait("Category", "ReadBytes")]
         [Fact(DisplayName = "ReadBytes throws MessageReadException given length greater than payload length")]
         public void ReadBytes_Throws_MessageReadException_If_Length_Greater_Than_Payload_Length()
         {
