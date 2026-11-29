@@ -7,19 +7,14 @@
 
   <PropertyGroup>
     <ProjectGuid>{f4d9d870-a509-463b-90d4-8d9d6cc340fb}</ProjectGuid>
-  </PropertyGroup>
-
-  <PropertyGroup>
     <CodeAnalysisRuleSet>.\.CodeAnalysis\CodeAnalysis.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-    <DocumentationFile>bin\Debug\netstandard2.0\Soulseek.xml</DocumentationFile>
     <NoWarn>1701;1702;1591</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
-    <DocumentationFile>bin\Release\netstandard2.0\Soulseek.xml</DocumentationFile>
     <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
 
@@ -34,7 +29,7 @@
 
   <PropertyGroup>
     <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
-    <Version>10.0.2</Version>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Authors>JP Dillingham</Authors>
     <Product>Soulseek.NET</Product>
     <PackageProjectUrl>https://github.com/jpdillingham/Soulseek.NET</PackageProjectUrl>
