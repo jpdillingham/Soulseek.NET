@@ -73,11 +73,18 @@ namespace Soulseek
             {
                 try
                 {
-                    ipAddress = Dns.GetHostEntry(address).AddressList[0];
+                    var addressList = Dns.GetHostEntry(address).AddressList;
+
+                    if (addressList.Length == 0)
+                    {
+                        throw new AddressException($"Failed to resolve address '{address}': no addresses were returned");
+                    }
+
+                    ipAddress = addressList[0];
                 }
                 catch (SocketException ex)
                 {
-                    throw new AddressException($"Failed to resolve address '{Address}': {ex.Message}", ex);
+                    throw new AddressException($"Failed to resolve address '{address}': {ex.Message}", ex);
                 }
             }
 
