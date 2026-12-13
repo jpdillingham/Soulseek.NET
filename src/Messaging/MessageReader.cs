@@ -92,9 +92,15 @@ namespace Soulseek.Messaging
         /// <summary>
         ///     Decompresses the message payload.
         /// </summary>
+        /// <param name="limit">The optional upper limit for the size of the decompressed payload (default: 128mib).</param>
         /// <returns>This MessageReader.</returns>
-        public MessageReader<T> Decompress()
+        public MessageReader<T> Decompress(long limit)
         {
+            if (limit <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(limit));
+            }
+
             if (Payload.Length == 0)
             {
                 throw new InvalidOperationException("Unable to decompress an empty message");
@@ -105,7 +111,7 @@ namespace Soulseek.Messaging
                 throw new InvalidOperationException("The message has already been decompressed");
             }
 
-            Decompress(Payload.ToArray(), out byte[] decompressedPayload);
+            Decompress(Payload.ToArray(), out byte[] decompressedPayload, limit);
             Payload = decompressedPayload;
 
             Decompressed = true;
