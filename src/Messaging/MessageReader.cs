@@ -88,14 +88,19 @@ namespace Soulseek.Messaging
         private int CodeLength { get; }
         private bool Decompressed { get; set; } = false;
         private Memory<byte> Message { get; }
+        private long TwoGibibytes { get; } = 2 * 1024L * 1024L * 1024L;
 
         /// <summary>
         ///     Decompresses the message payload.
         /// </summary>
-        /// <param name="limit">The optional upper limit for the size of the decompressed payload (default: 128mib).</param>
+        /// <param name="limit">The optional upper limit for the size of the decompressed payload (default: 2GiB).</param>
         /// <returns>This MessageReader.</returns>
-        public MessageReader<T> Decompress(long limit)
+        public MessageReader<T> Decompress(long? limit = null)
         {
+            // default the decomiression limit to 2GiB, which is the maximum supported size anyway
+            // MemoryStream will throw before it gets this far, with the current implementation
+            limit ??= TwoGibibytes;
+
             if (limit <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(limit));
@@ -111,7 +116,7 @@ namespace Soulseek.Messaging
                 throw new InvalidOperationException("The message has already been decompressed");
             }
 
-            Decompress(Payload.ToArray(), out byte[] decompressedPayload, limit);
+            Decompress(Payload.ToArray(), out byte[] decompressedPayload, limit.Value);
             Payload = decompressedPayload;
 
             Decompressed = true;
