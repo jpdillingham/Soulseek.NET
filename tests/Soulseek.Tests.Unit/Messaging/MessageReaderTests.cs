@@ -588,6 +588,26 @@ namespace Soulseek.Tests.Unit.Messaging
             Assert.IsType<MessageCompressionException>(ex.InnerException.InnerException);
         }
 
+        [Trait("Category", "Decompress")]
+        [Fact(DisplayName = "Decompress throws MessageCompressionException when decompressed size exceeds limit")]
+        public void Decompress_Throws_MessageCompressionException_When_Decompressed_Size_Exceeds_Limit()
+        {
+            // 1 MiB of zeros compresses to roughly 1 KiB; a miniature zip bomb
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.InfoRequest)
+                .WriteBytes(new byte[1024 * 1024])
+                .Compress()
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg);
+
+            var ex = Record.Exception(() => reader.Decompress(limit: 1024));
+
+            Assert.NotNull(ex);
+            Assert.IsType<MessageCompressionException>(ex);
+            Assert.Contains("exceeded the limit", ex.Message, StringComparison.InvariantCultureIgnoreCase);
+        }
+
         [Trait("Category", "HasMoreData")]
         [Fact(DisplayName = "HasMoreData returns expected value")]
         public void HasMoreData_Returns_Expected_Value()
