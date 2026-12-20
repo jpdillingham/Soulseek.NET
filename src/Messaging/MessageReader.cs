@@ -303,7 +303,8 @@ namespace Soulseek.Messaging
                     catch (IOException ex) when (ex.Message.Contains("too long"))
                     {
                         // MemoryStream will throw once the size hits 2GiB. this is a hard ceiling for this approach;
-                        // as array indexes only work with integers, not longs
+                        // as array indexes only work with integers, not longs. this catch is intended to ensure the
+                        // thrown exception is consistent, it doesn't change any behavior
                         throw new MessageCompressionException($"Number of decompressed bytes exceeded an internal limit");
                     }
 
