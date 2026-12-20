@@ -580,7 +580,7 @@ namespace Soulseek.Tests.Unit.Messaging
 
             var reader = new MessageReader<MessageCode.Peer>(msg);
 
-            var ex = Record.Exception(() => reader.InvokeMethod("Decompress", BindingFlags.NonPublic | BindingFlags.Static, null, null));
+            var ex = Record.Exception(() => reader.InvokeMethod("Decompress", BindingFlags.NonPublic | BindingFlags.Static, null, null, 1024L));
 
             Assert.NotNull(ex);
             Assert.NotNull(ex.InnerException);
@@ -606,6 +606,89 @@ namespace Soulseek.Tests.Unit.Messaging
             Assert.NotNull(ex);
             Assert.IsType<MessageCompressionException>(ex);
             Assert.Contains("exceeded the limit", ex.Message, StringComparison.InvariantCultureIgnoreCase);
+        }
+
+        [Trait("Category", "Decompress")]
+        [Theory(DisplayName = "Decompress throws ArgumentOutOfRangeException given non-positive limit")]
+        [InlineData(0L)]
+        [InlineData(-1L)]
+        [InlineData(long.MinValue)]
+        public void Decompress_Throws_ArgumentOutOfRangeException_Given_NonPositive_Limit(long limit)
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.InfoRequest)
+                .WriteString("foo")
+                .Compress()
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg);
+
+            var ex = Record.Exception(() => reader.Decompress(limit: limit));
+
+            Assert.NotNull(ex);
+            Assert.IsType<ArgumentOutOfRangeException>(ex);
+            Assert.Equal("limit", ((ArgumentOutOfRangeException)ex).ParamName);
+        }
+
+        [Trait("Category", "Decompress")]
+        [Fact(DisplayName = "Decompress succeeds when decompressed size equals limit")]
+        public void Decompress_Succeeds_When_Decompressed_Size_Equals_Limit()
+        {
+            var payload = new byte[1024];
+            new Random().NextBytes(payload);
+
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.InfoRequest)
+                .WriteBytes(payload)
+                .Compress()
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg);
+
+            var ex = Record.Exception(() => reader.Decompress(limit: payload.Length));
+
+            Assert.Null(ex);
+            Assert.Equal(payload, reader.ReadBytes(payload.Length));
+        }
+
+        [Trait("Category", "Decompress")]
+        [Fact(DisplayName = "Decompress throws MessageCompressionException when decompressed size exceeds limit by one byte")]
+        public void Decompress_Throws_MessageCompressionException_When_Decompressed_Size_Exceeds_Limit_By_One_Byte()
+        {
+            var payload = new byte[1024];
+            new Random().NextBytes(payload);
+
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.InfoRequest)
+                .WriteBytes(payload)
+                .Compress()
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg);
+
+            var ex = Record.Exception(() => reader.Decompress(limit: payload.Length - 1));
+
+            Assert.NotNull(ex);
+            Assert.IsType<MessageCompressionException>(ex);
+            Assert.Contains("exceeded the limit", ex.Message, StringComparison.InvariantCultureIgnoreCase);
+        }
+
+        [Trait("Category", "Decompress")]
+        [Fact(DisplayName = "Decompress succeeds with default limit")]
+        public void Decompress_Succeeds_With_Default_Limit()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.InfoRequest)
+                .WriteBytes(new byte[1024 * 1024])
+                .Compress()
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg);
+
+            var ex = Record.Exception(() => reader.Decompress());
+
+            Assert.Null(ex);
+            Assert.Equal(1024 * 1024, reader.Payload.Length);
         }
 
         [Trait("Category", "HasMoreData")]

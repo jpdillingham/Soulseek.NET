@@ -58,6 +58,44 @@ namespace Soulseek.Tests.Unit.Messaging.Messages
         }
 
         [Trait("Category", "Parse")]
+        [Fact(DisplayName = "Parse throws MessageCompressionException when decompressed size exceeds given limit")]
+        public void Parse_Throws_MessageCompressionException_When_Decompressed_Size_Exceeds_Given_Limit()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.SearchResponse)
+                .WriteBytes(new byte[1024 * 1024])
+                .Compress()
+                .Build();
+
+            var ex = Record.Exception(() => SearchResponseFactory.FromByteArray(msg, limit: 1024));
+
+            Assert.NotNull(ex);
+            Assert.IsType<MessageCompressionException>(ex);
+            Assert.Contains("exceeded the limit of 1024", ex.Message, System.StringComparison.InvariantCultureIgnoreCase);
+        }
+
+        [Trait("Category", "Parse")]
+        [Fact(DisplayName = "Parse succeeds when decompressed size is within given limit")]
+        public void Parse_Succeeds_When_Decompressed_Size_Is_Within_Given_Limit()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.SearchResponse)
+                .WriteString("foo")
+                .WriteInteger(1)
+                .WriteInteger(0) // file count
+                .WriteByte(1)
+                .WriteInteger(1)
+                .WriteLong(1)
+                .WriteBytes(new byte[4]) // unknown 4 bytes
+                .Compress()
+                .Build();
+
+            var ex = Record.Exception(() => SearchResponseFactory.FromByteArray(msg, limit: 1024));
+
+            Assert.Null(ex);
+        }
+
+        [Trait("Category", "Parse")]
         [Fact(DisplayName = "Parse throws MessageReadException on missing data")]
         public void Parse_Throws_MessageReadException_On_Missing_Data()
         {
