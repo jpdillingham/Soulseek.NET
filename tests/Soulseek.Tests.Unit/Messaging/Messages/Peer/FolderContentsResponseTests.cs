@@ -77,6 +77,44 @@ namespace Soulseek.Tests.Unit.Messaging.Messages
 
         [Trait("Category", "Parse")]
         [Trait("Response", "FolderContentsResponse")]
+        [Fact(DisplayName = "Parse throws MessageCompressionException when decompressed size exceeds given limit")]
+        public void Parse_Throws_MessageCompressionException_When_Decompressed_Size_Exceeds_Given_Limit()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.FolderContentsResponse)
+                .WriteBytes(new byte[1024 * 1024])
+                .Compress()
+                .Build();
+
+            var ex = Record.Exception(() => FolderContentsResponse.FromByteArray(msg, limit: 1024));
+
+            Assert.NotNull(ex);
+            Assert.IsType<MessageCompressionException>(ex);
+            Assert.Contains("exceeded the limit of 1024", ex.Message, System.StringComparison.InvariantCultureIgnoreCase);
+        }
+
+        [Trait("Category", "Parse")]
+        [Trait("Response", "FolderContentsResponse")]
+        [Fact(DisplayName = "Parse succeeds when decompressed size is within given limit")]
+        public void Parse_Succeeds_When_Decompressed_Size_Is_Within_Given_Limit()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.FolderContentsResponse)
+                .WriteInteger(1)
+                .WriteString("foo")
+                .WriteInteger(1)
+                .WriteString("foo")
+                .WriteInteger(0)
+                .Compress()
+                .Build();
+
+            var ex = Record.Exception(() => FolderContentsResponse.FromByteArray(msg, limit: 1024));
+
+            Assert.Null(ex);
+        }
+
+        [Trait("Category", "Parse")]
+        [Trait("Response", "FolderContentsResponse")]
         [Theory(DisplayName = "Parse returns empty response given empty message"), AutoData]
         public void Parse_Returns_Empty_Response_Given_Empty_Message(int token, string dirname)
         {

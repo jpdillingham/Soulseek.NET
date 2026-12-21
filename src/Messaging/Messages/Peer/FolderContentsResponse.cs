@@ -71,8 +71,9 @@ namespace Soulseek.Messaging.Messages
         ///     Creates a new instance of <see cref="FolderContentsResponse"/> from the specified <paramref name="bytes"/>.
         /// </summary>
         /// <param name="bytes">The byte array from which to parse.</param>
+        /// <param name="limit">An optional decompression size limit (default: 128MiB).</param>
         /// <returns>The parsed instance.</returns>
-        public static FolderContentsResponse FromByteArray(byte[] bytes)
+        public static FolderContentsResponse FromByteArray(byte[] bytes, long? limit = null)
         {
             var reader = new MessageReader<MessageCode.Peer>(bytes);
             var code = reader.ReadCode();
@@ -82,7 +83,8 @@ namespace Soulseek.Messaging.Messages
                 throw new MessageException($"Message Code mismatch creating {nameof(FolderContentsResponse)} (expected: {(int)MessageCode.Peer.FolderContentsResponse}, received: {(int)code}");
             }
 
-            reader.Decompress();
+            var oneHundredTwentyEightMebibytes = 128 * 1024L * 1024L;
+            reader.Decompress(limit: limit ?? oneHundredTwentyEightMebibytes);
 
             var token = reader.ReadInteger();
             var rootDirectory = reader.ReadString(); // directory name, should always match that of the first directory

@@ -35,8 +35,9 @@ namespace Soulseek.Messaging.Messages
         ///     Creates a new instance of <see cref="BrowseResponse"/> from the specified <paramref name="bytes"/>.
         /// </summary>
         /// <param name="bytes">The byte array from which to parse.</param>
+        /// <param name="limit">An optional decompression size limit (default: 2GiB).</param>
         /// <returns>The parsed instance.</returns>
-        public static BrowseResponse FromByteArray(byte[] bytes)
+        public static BrowseResponse FromByteArray(byte[] bytes, long? limit = null)
         {
             var reader = new MessageReader<MessageCode.Peer>(bytes);
             var code = reader.ReadCode();
@@ -46,7 +47,8 @@ namespace Soulseek.Messaging.Messages
                 throw new MessageException($"Message Code mismatch creating {nameof(BrowseResponse)} (expected: {(int)MessageCode.Peer.BrowseResponse}, received: {(int)code}");
             }
 
-            reader.Decompress();
+            var twoGibibytes = 2 * 1024L * 1024L * 1024L;
+            reader.Decompress(limit: limit ?? twoGibibytes);
 
             var directoryCount = reader.ReadInteger();
             var directoryList = new List<Directory>();

@@ -88,13 +88,24 @@ namespace Soulseek.Messaging
         private int CodeLength { get; }
         private bool Decompressed { get; set; } = false;
         private Memory<byte> Message { get; }
+        private long TwoGibibytes { get; } = 2 * 1024L * 1024L * 1024L;
 
         /// <summary>
         ///     Decompresses the message payload.
         /// </summary>
+        /// <param name="limit">The optional upper limit for the size of the decompressed payload (default: 2GiB).</param>
         /// <returns>This MessageReader.</returns>
-        public MessageReader<T> Decompress()
+        public MessageReader<T> Decompress(long? limit = null)
         {
+            // default the decomiression limit to 2GiB, which is the maximum supported size anyway
+            // MemoryStream will throw before it gets this far, with the current implementation
+            limit ??= TwoGibibytes;
+
+            if (limit <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(limit));
+            }
+
             if (Payload.Length == 0)
             {
                 throw new InvalidOperationException("Unable to decompress an empty message");
@@ -105,7 +116,7 @@ namespace Soulseek.Messaging
                 throw new InvalidOperationException("The message has already been decompressed");
             }
 
-            Decompress(Payload.ToArray(), out byte[] decompressedPayload);
+            Decompress(Payload.ToArray(), out byte[] decompressedPayload, limit.Value);
             Payload = decompressedPayload;
 
             Decompressed = true;
@@ -276,16 +287,33 @@ namespace Soulseek.Messaging
             Position = position;
         }
 
-        private static void Decompress(byte[] inData, out byte[] outData)
+        private static void Decompress(byte[] inData, out byte[] outData, long limit)
         {
-            static void CopyStream(Stream input, Stream output)
+            static void CopyStream(Stream input, ZOutputStream output, long limit)
             {
                 byte[] buffer = new byte[2000];
                 int len;
 
                 while ((len = input.Read(buffer, 0, 2000)) > 0)
                 {
-                    output.Write(buffer, 0, len);
+                    try
+                    {
+                        output.Write(buffer, 0, len);
+                    }
+                    catch (IOException ex) when (ex.Message.Contains("too long"))
+                    {
+                        // MemoryStream will throw once the size hits 2GiB. this is a hard ceiling for this approach;
+                        // as array indexes only work with integers, not longs. this catch is intended to ensure the
+                        // thrown exception is consistent, it doesn't change any behavior
+                        throw new MessageCompressionException($"Number of decompressed bytes exceeded an internal limit");
+                    }
+
+                    if (output.TotalOut > limit)
+                    {
+                        // this is a trailing detection; we have already surpassed the limit, potentially by a lot
+                        // we can't be more precise without starting to hack up the internals of the zlib implementation
+                        throw new MessageCompressionException($"Number of decompressed bytes exceeded the limit of {limit}");
+                    }
                 }
 
                 output.Flush();
@@ -296,13 +324,13 @@ namespace Soulseek.Messaging
                 using var outMemoryStream = new MemoryStream();
                 using var outZStream = new ZOutputStream(outMemoryStream);
                 using var inMemoryStream = new MemoryStream(inData);
-                CopyStream(inMemoryStream, outZStream);
+                CopyStream(inMemoryStream, outZStream, limit);
                 outZStream.finish();
                 outData = outMemoryStream.ToArray();
             }
             catch (Exception ex)
             {
-                throw new MessageCompressionException("Failed to decompress the message payload", ex);
+                throw new MessageCompressionException($"Failed to decompress the message payload: {ex.Message}", ex);
             }
         }
     }
