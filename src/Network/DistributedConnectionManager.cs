@@ -352,7 +352,8 @@ namespace Soulseek.Network
                     throw;
                 }
 
-                connection.Disconnected += ChildConnection_Disconnected;
+                // capture the record so the handler removes *exactly* this connection's record, and unhook after the first invocation
+                connection.Disconnected += (sender, args) => ChildConnection_Disconnected(record, (IMessageConnection)sender, args);
 
                 await ChildSyncRoot.WaitAsync().ConfigureAwait(false);
 
@@ -695,7 +696,8 @@ namespace Soulseek.Network
                     }
                 }
 
-                connection.Disconnected += ChildConnection_Disconnected;
+                // capture the record so the handler removes *exactly* this connection's record, and unhook after the first invocation
+                connection.Disconnected += (sender, args) => ChildConnection_Disconnected(record, (IMessageConnection)sender, args);
 
                 await ChildSyncRoot.WaitAsync().ConfigureAwait(false);
 
@@ -865,25 +867,37 @@ namespace Soulseek.Network
             }
         }
 
-        private void ChildConnection_Disconnected(object sender, ConnectionDisconnectedEventArgs e)
+        private void ChildConnection_Disconnected(Lazy<Task<IMessageConnection>> record, IMessageConnection connection, ConnectionDisconnectedEventArgs e)
         {
-            var connection = (IMessageConnection)sender;
+            var removed = false;
 
             ChildSyncRoot.Wait();
 
             try
             {
-                ChildConnectionDictionary.TryRemove(connection.Username, out _);
-                ChildDictionary.TryRemove(connection.Username, out _);
+                // remove *exactly* the record that owns this connection, and the username if the record is removed
+                var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
+                var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(connection.Username, record);
+
+                if (collection.Remove(recordToRemove))
+                {
+                    removed = true;
+                    ChildDictionary.TryRemove(connection.Username, out _);
+                }
             }
             finally
             {
                 ChildSyncRoot.Release();
+
+                if (removed)
+                {
+                    // don't fire this inside the synchronized block to avoid deadlock
+                    ChildDisconnected?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
+                }
             }
 
             Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
             Diagnostic.Info($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected{(e.Message == null ? "." : $": {e.Message}")}");
-            ChildDisconnected?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
             StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
 
             connection.Dispose();
