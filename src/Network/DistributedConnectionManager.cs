@@ -866,8 +866,18 @@ namespace Soulseek.Network
         private void ChildConnection_Disconnected(object sender, ConnectionDisconnectedEventArgs e)
         {
             var connection = (IMessageConnection)sender;
-            ChildConnectionDictionary.TryRemove(connection.Username, out _);
-            ChildDictionary.TryRemove(connection.Username, out _);
+
+            ChildSyncRoot.Wait();
+
+            try
+            {
+                ChildConnectionDictionary.TryRemove(connection.Username, out _);
+                ChildDictionary.TryRemove(connection.Username, out _);
+            }
+            finally
+            {
+                ChildSyncRoot.Release();
+            }
 
             Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
             Diagnostic.Info($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected{(e.Message == null ? "." : $": {e.Message}")}");
