@@ -253,12 +253,16 @@ namespace Soulseek.Network
                 return;
             }
 
+            Lazy<Task<IMessageConnection>> record = null;
+
             try
             {
-                await ChildConnectionDictionary.AddOrUpdate(
+                record = ChildConnectionDictionary.AddOrUpdate(
                     username,
                     new Lazy<Task<IMessageConnection>>(() => GetConnection()),
-                    (key, cachedConnectionRecord) => new Lazy<Task<IMessageConnection>>(() => GetConnection(cachedConnectionRecord))).Value.ConfigureAwait(false);
+                    (key, cachedConnectionRecord) => new Lazy<Task<IMessageConnection>>(() => GetConnection(cachedConnectionRecord)));
+
+                await record.Value.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -567,11 +571,15 @@ namespace Soulseek.Network
                 return;
             }
 
+            Lazy<Task<IMessageConnection>> record = null;
+
             try
             {
-                await ChildConnectionDictionary.GetOrAdd(
+                record = ChildConnectionDictionary.GetOrAdd(
                     r.Username,
-                    key => new Lazy<Task<IMessageConnection>>(() => GetConnection())).Value.ConfigureAwait(false);
+                    key => new Lazy<Task<IMessageConnection>>(() => GetConnection()));
+
+                await record.Value.ConfigureAwait(false);
 
                 if (cached)
                 {
