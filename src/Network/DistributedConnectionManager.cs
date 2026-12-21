@@ -751,7 +751,12 @@ namespace Soulseek.Network
                     {
                         try
                         {
-                            (await value.Value.ConfigureAwait(false))?.Dispose();
+                            var connection = await value.Value.ConfigureAwait(false);
+                            connection.Dispose();
+
+                            // the connection is no longer in the dictionary, so the disconnect handler will skip the disconnected event
+                            // we call it here explicitly so that anyone listening to this event is notified that the child is gone
+                            ChildDisconnected?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
                         }
                         catch
                         {
@@ -762,6 +767,7 @@ namespace Soulseek.Network
             }
 
             ChildDictionary.Clear();
+            StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
         }
 
         /// <summary>
