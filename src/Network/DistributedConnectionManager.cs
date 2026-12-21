@@ -278,8 +278,10 @@ namespace Soulseek.Network
                     // remove *exactly* the failed connection, and the username if the connection is removed
                     var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
                     var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(username, record);
+
                     if (collection.Remove(recordToRemove))
                     {
+                        // if we removed the connection, un-track the username, too
                         ChildDictionary.TryRemove(username, out _);
                     }
                 }
