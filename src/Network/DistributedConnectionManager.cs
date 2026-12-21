@@ -224,6 +224,7 @@ namespace Soulseek.Network
         private SystemTimer StatusDebounceTimer { get; set; }
         private SemaphoreSlim StatusSyncRoot { get; } = new SemaphoreSlim(1, 1);
         private SystemTimer WatchdogTimer { get; }
+        private SemaphoreSlim ChildSyncRoot { get; } = new SemaphoreSlim(1, 1);
 
         /// <summary>
         ///     Adds a new child connection from an incoming connection.
