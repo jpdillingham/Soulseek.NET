@@ -270,7 +270,24 @@ namespace Soulseek.Network
                 var msg = $"Failed to establish an inbound direct child connection to {username} ({c.IPEndPoint}): {ex.Message}";
                 Diagnostic.Debug($"{msg} (type: {c.Type}, id: {c.Id})");
                 Diagnostic.Debug($"Purging child connection cache of failed connection to {username} ({c.IPEndPoint})");
-                ChildConnectionDictionary.TryRemove(username, out _);
+
+                await ChildSyncRoot.WaitAsync().ConfigureAwait(false);
+
+                try
+                {
+                    // remove *exactly* the failed connection, and the username if the connection is removed
+                    var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
+                    var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(username, record);
+                    if (collection.Remove(recordToRemove))
+                    {
+                        ChildDictionary.TryRemove(username, out _);
+                    }
+                }
+                finally
+                {
+                    ChildSyncRoot.Release();
+                }
+
                 throw new ConnectionException(msg, ex);
             }
 
