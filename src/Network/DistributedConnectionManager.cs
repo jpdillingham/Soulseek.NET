@@ -328,7 +328,6 @@ namespace Soulseek.Network
                         // because we cancelled any pending connection above, the Lazy<> function has completed executing and we
                         // know that awaiting .Value will return immediately, allowing us to tear down the existing connection.
                         var cachedConnection = await cachedConnectionRecord.Value.ConfigureAwait(false);
-                        cachedConnection.Disconnected -= ChildConnection_Disconnected;
                         Diagnostic.Debug($"Superseding existing child connection to {username} ({cachedConnection.IPEndPoint}) (old: {c.Id}, new: {connection.Id}");
                         cachedConnection.Disconnect("Superseded.");
                         cachedConnection.Dispose();
