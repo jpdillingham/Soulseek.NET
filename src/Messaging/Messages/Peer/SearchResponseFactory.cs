@@ -36,7 +36,7 @@ namespace Soulseek.Messaging.Messages
         ///     Creates a new instance of <see cref="SearchResponse"/> from the specified <paramref name="bytes"/>.
         /// </summary>
         /// <param name="bytes">The byte array from which to parse.</param>
-        /// <param name="limit">An optional decompression size limit (default: 2GiB).</param>
+        /// <param name="limit">An optional decompression size limit (default: 128MiB).</param>
         /// <returns>The parsed instance.</returns>
         public static SearchResponse FromByteArray(byte[] bytes, long? limit = null)
         {
