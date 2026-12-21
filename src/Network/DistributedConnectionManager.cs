@@ -352,7 +352,16 @@ namespace Soulseek.Network
 
                 connection.Disconnected += ChildConnection_Disconnected;
 
-                ChildDictionary.AddOrUpdate(username, connection.IPEndPoint, (k, v) => connection.IPEndPoint);
+                await ChildSyncRoot.WaitAsync().ConfigureAwait(false);
+
+                try
+                {
+                    ChildDictionary.AddOrUpdate(username, connection.IPEndPoint, (k, v) => connection.IPEndPoint);
+                }
+                finally
+                {
+                    ChildSyncRoot.Release();
+                }
 
                 Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
                 Diagnostic.Info($"{(superseded ? "Updated" : "Added")} child connection to {connection.Username} ({connection.IPEndPoint})");
@@ -686,7 +695,16 @@ namespace Soulseek.Network
 
                 connection.Disconnected += ChildConnection_Disconnected;
 
-                ChildDictionary.AddOrUpdate(r.Username, connection.IPEndPoint, (k, v) => connection.IPEndPoint);
+                await ChildSyncRoot.WaitAsync().ConfigureAwait(false);
+
+                try
+                {
+                    ChildDictionary.AddOrUpdate(r.Username, connection.IPEndPoint, (k, v) => connection.IPEndPoint);
+                }
+                finally
+                {
+                    ChildSyncRoot.Release();
+                }
 
                 Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
                 Diagnostic.Info($"Added child connection to {connection.Username} ({connection.IPEndPoint})");
