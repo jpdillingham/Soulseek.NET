@@ -263,7 +263,7 @@ namespace Soulseek.Network
                 Diagnostic.Debug($"{msg} (type: {c.Type}, id: {c.Id})");
                 Diagnostic.Debug($"Purging child connection cache of failed connection to {username} ({c.IPEndPoint})");
 
-                // remove *exactly* the failed connection, and the username if the connection is removed
+                // remove *exactly* the failed connection
                 var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
                 var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(username, record);
 
@@ -595,7 +595,7 @@ namespace Soulseek.Network
                 Diagnostic.Debug(msg);
                 Diagnostic.Debug($"Purging child connection cache of failed connection to {r.Username} ({r.IPEndPoint}).");
 
-                // remove *exactly* the failed connection, and the username if the connection is removed
+                // remove *exactly* the failed connection
                 var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
                 var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(r.Username, record);
 
