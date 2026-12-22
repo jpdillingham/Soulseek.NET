@@ -2218,6 +2218,7 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
+            _ = dict["foo"].Value; // evaluate the Lazy, as the add methods do
 
             using (manager)
             {
@@ -2239,6 +2240,7 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
+            _ = dict["foo"].Value; // evaluate the Lazy, as the add methods do
 
             using (manager)
             {
@@ -2263,6 +2265,7 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
+            _ = dict["foo"].Value; // evaluate the Lazy, as the add methods do
 
             using (manager)
             {
@@ -2286,6 +2289,7 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
+            _ = dict["foo"].Value; // evaluate the Lazy, as the add methods do
 
             using (manager)
             {
@@ -2312,6 +2316,7 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
+            _ = dict["foo"].Value; // evaluate the Lazy, as the add methods do
 
             using (manager)
             {
@@ -2333,6 +2338,7 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
+            _ = dict["foo"].Value; // evaluate the Lazy, as the add methods do
 
             using (manager)
             {
@@ -2342,6 +2348,294 @@ namespace Soulseek.Tests.Unit.Network
             }
 
             mocks.Diagnostic.Verify(m => m.Debug(It.Is<string>(s => s.ContainsInsensitive("Child connection to foo") && s.ContainsInsensitive("disconnected"))), Times.Once);
+        }
+
+        [Trait("Category", "ChildConnection_Disconnected")]
+        [Theory(DisplayName = "ChildConnection_Disconnected does not remove incomplete record"), AutoData]
+        internal void ChildConnection_Disconnected_Does_Not_Remove_Incomplete_Record(string message)
+        {
+            var (manager, _) = GetFixture();
+
+            var conn = GetMessageConnectionMock("foo", null);
+
+            var tcs = new TaskCompletionSource<IMessageConnection>();
+            var record = new Lazy<Task<IMessageConnection>>(() => tcs.Task);
+
+            var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+            dict.TryAdd("foo", record);
+            _ = record.Value;
+
+            using (manager)
+            {
+                var raised = false;
+                manager.ChildDisconnected += (sender, args) => raised = true;
+
+                manager.InvokeMethod("ChildConnection_Disconnected", conn.Object, new ConnectionDisconnectedEventArgs(message));
+
+                Assert.True(dict.TryGetValue("foo", out var actual));
+                Assert.Same(record, actual);
+                Assert.False(raised);
+
+                dict.Clear();
+            }
+
+            conn.Verify(m => m.Dispose(), Times.Once);
+        }
+
+        [Trait("Category", "ChildConnection_Disconnected")]
+        [Theory(DisplayName = "ChildConnection_Disconnected does not remove record for different connection"), AutoData]
+        internal void ChildConnection_Disconnected_Does_Not_Remove_Record_For_Different_Connection(string message)
+        {
+            var (manager, _) = GetFixture();
+
+            var conn = GetMessageConnectionMock("foo", null);
+            var replacement = GetMessageConnectionMock("foo", null);
+
+            var record = new Lazy<Task<IMessageConnection>>(() => Task.FromResult(replacement.Object));
+
+            var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+            dict.TryAdd("foo", record);
+            _ = record.Value;
+
+            using (manager)
+            {
+                var raised = false;
+                manager.ChildDisconnected += (sender, args) => raised = true;
+
+                manager.InvokeMethod("ChildConnection_Disconnected", conn.Object, new ConnectionDisconnectedEventArgs(message));
+
+                Assert.True(dict.TryGetValue("foo", out var actual));
+                Assert.Same(record, actual);
+                Assert.False(raised);
+
+                dict.Clear();
+            }
+
+            conn.Verify(m => m.Dispose(), Times.Once);
+        }
+
+        [Trait("Category", "AddOrUpdateChildConnectionAsync")]
+        [Theory(DisplayName = "AddOrUpdateChildConnectionAsync removes record if connection drops before task completes"), AutoData]
+        internal async Task AddOrUpdateChildConnectionAsync_Removes_Record_If_Connection_Drops_Before_Task_Completes(string username, IPEndPoint endpoint)
+        {
+            var (manager, mocks) = GetFixture();
+
+            var state = ConnectionState.Connected;
+
+            var conn = GetMessageConnectionMock(username, endpoint);
+            conn.Setup(m => m.State).Returns(() => state);
+            conn.Setup(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => await Task.Delay(50)); // force the task to complete asynchronously
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username, endpoint, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn.Object);
+
+            var parent = new Mock<IMessageConnection>();
+            parent.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            using (manager)
+            {
+                manager.SetProperty("ParentConnection", parent.Object);
+
+                var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+                var recordPresentAfterDisconnect = false;
+
+                // ChildAdded is raised after the disconnect handler is bound, but before the task completes
+                manager.ChildAdded += (sender, args) =>
+                {
+                    state = ConnectionState.Disconnected;
+                    conn.Raise(m => m.Disconnected += null, conn.Object, new ConnectionDisconnectedEventArgs("dropped"));
+                    recordPresentAfterDisconnect = dict.ContainsKey(username);
+                };
+
+                var ex = await Record.ExceptionAsync(() => manager.AddOrUpdateChildConnectionAsync(username, GetMessageConnectionMock(username, endpoint).Object));
+
+                Assert.IsType<ConnectionException>(ex);
+                Assert.True(recordPresentAfterDisconnect);
+                Assert.Empty(dict);
+            }
+        }
+
+        [Trait("Category", "GetOrAddChildConnectionAsync")]
+        [Theory(DisplayName = "GetOrAddChildConnectionAsync removes record if connection drops before task completes"), AutoData]
+        internal async Task GetOrAddChildConnectionAsync_Removes_Record_If_Connection_Drops_Before_Task_Completes(string username, IPEndPoint endpoint)
+        {
+            var (manager, mocks) = GetFixture();
+
+            var state = ConnectionState.Connected;
+
+            var conn = GetMessageConnectionMock(username, endpoint);
+            conn.Setup(m => m.State).Returns(() => state);
+            conn.Setup(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => await Task.Delay(50)); // force the task to complete asynchronously
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username, endpoint, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn.Object);
+
+            var parent = new Mock<IMessageConnection>();
+            parent.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            using (manager)
+            {
+                manager.SetProperty("ParentConnection", parent.Object);
+
+                var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+                var recordPresentAfterDisconnect = false;
+
+                // ChildAdded is raised after the disconnect handler is bound, but before the task completes
+                manager.ChildAdded += (sender, args) =>
+                {
+                    state = ConnectionState.Disconnected;
+                    conn.Raise(m => m.Disconnected += null, conn.Object, new ConnectionDisconnectedEventArgs("dropped"));
+                    recordPresentAfterDisconnect = dict.ContainsKey(username);
+                };
+
+                var ex = await Record.ExceptionAsync(() => manager.GetOrAddChildConnectionAsync(new ConnectToPeerResponse(username, "D", endpoint, 1, false)));
+
+                Assert.IsType<ConnectionException>(ex);
+                Assert.True(recordPresentAfterDisconnect);
+                Assert.Empty(dict);
+            }
+        }
+
+        [Trait("Category", "GetOrAddChildConnectionAsync")]
+        [Theory(DisplayName = "GetOrAddChildConnectionAsync removes record if connection drops inside ConnectAsync"), AutoData]
+        internal async Task GetOrAddChildConnectionAsync_Removes_Record_If_Connection_Drops_Inside_ConnectAsync(string username, IPEndPoint endpoint)
+        {
+            var (manager, mocks) = GetFixture();
+
+            var state = ConnectionState.Connected;
+
+            var conn = GetMessageConnectionMock(username, endpoint);
+            conn.Setup(m => m.State).Returns(() => state);
+            conn.Setup(m => m.ConnectAsync(It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    await Task.Delay(50); // force the task to complete asynchronously
+
+                    // as Connection does; disconnect first, then throw
+                    state = ConnectionState.Disconnected;
+                    conn.Raise(m => m.Disconnected += null, conn.Object, new ConnectionDisconnectedEventArgs("dropped"));
+                    throw new ConnectionException("dropped");
+                });
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username, endpoint, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn.Object);
+
+            var parent = new Mock<IMessageConnection>();
+            parent.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            using (manager)
+            {
+                manager.SetProperty("ParentConnection", parent.Object);
+
+                var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+                var added = 0;
+                var disconnected = 0;
+
+                manager.ChildAdded += (sender, args) => added++;
+                manager.ChildDisconnected += (sender, args) => disconnected++;
+
+                var ex = await Record.ExceptionAsync(() => manager.GetOrAddChildConnectionAsync(new ConnectToPeerResponse(username, "D", endpoint, 1, false)));
+
+                Assert.IsType<ConnectionException>(ex);
+                Assert.Empty(dict);
+
+                // the child was never added, so neither event should be raised
+                Assert.Equal(0, added);
+                Assert.Equal(0, disconnected);
+            }
+        }
+
+        [Trait("Category", "GetOrAddChildConnectionAsync")]
+        [Theory(DisplayName = "GetOrAddChildConnectionAsync record is removed if connection drops after task completes"), AutoData]
+        internal async Task GetOrAddChildConnectionAsync_Record_Is_Removed_If_Connection_Drops_After_Task_Completes(string username, IPEndPoint endpoint)
+        {
+            var (manager, mocks) = GetFixture();
+
+            var state = ConnectionState.Connected;
+
+            var conn = GetMessageConnectionMock(username, endpoint);
+            conn.Setup(m => m.State).Returns(() => state);
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username, endpoint, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn.Object);
+
+            var parent = new Mock<IMessageConnection>();
+            parent.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            using (manager)
+            {
+                manager.SetProperty("ParentConnection", parent.Object);
+
+                var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+                var added = 0;
+                var disconnected = 0;
+
+                manager.ChildAdded += (sender, args) => added++;
+                manager.ChildDisconnected += (sender, args) => disconnected++;
+
+                await manager.GetOrAddChildConnectionAsync(new ConnectToPeerResponse(username, "D", endpoint, 1, false));
+
+                Assert.Equal(1, added);
+                Assert.Equal(0, disconnected);
+                Assert.True(dict.ContainsKey(username));
+
+                state = ConnectionState.Disconnected;
+                conn.Raise(m => m.Disconnected += null, conn.Object, new ConnectionDisconnectedEventArgs("dropped"));
+
+                Assert.Empty(dict);
+                Assert.Equal(1, added);
+                Assert.Equal(1, disconnected);
+            }
+        }
+
+        [Trait("Category", "AddOrUpdateChildConnectionAsync")]
+        [Theory(DisplayName = "AddOrUpdateChildConnectionAsync record is removed if connection drops after task completes"), AutoData]
+        internal async Task AddOrUpdateChildConnectionAsync_Record_Is_Removed_If_Connection_Drops_After_Task_Completes(string username, IPEndPoint endpoint)
+        {
+            var (manager, mocks) = GetFixture();
+
+            var state = ConnectionState.Connected;
+
+            var conn = GetMessageConnectionMock(username, endpoint);
+            conn.Setup(m => m.State).Returns(() => state);
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username, endpoint, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn.Object);
+
+            var parent = new Mock<IMessageConnection>();
+            parent.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            using (manager)
+            {
+                manager.SetProperty("ParentConnection", parent.Object);
+
+                var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+                var added = 0;
+                var disconnected = 0;
+
+                manager.ChildAdded += (sender, args) => added++;
+                manager.ChildDisconnected += (sender, args) => disconnected++;
+
+                await manager.AddOrUpdateChildConnectionAsync(username, GetMessageConnectionMock(username, endpoint).Object);
+
+                Assert.Equal(1, added);
+                Assert.Equal(0, disconnected);
+                Assert.True(dict.ContainsKey(username));
+
+                state = ConnectionState.Disconnected;
+                conn.Raise(m => m.Disconnected += null, conn.Object, new ConnectionDisconnectedEventArgs("dropped"));
+
+                Assert.Empty(dict);
+                Assert.Equal(1, added);
+                Assert.Equal(1, disconnected);
+            }
         }
 
         [Trait("Category", "ParentCandidateConnection_Disconnected")]
