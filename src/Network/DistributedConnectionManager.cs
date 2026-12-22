@@ -246,19 +246,32 @@ namespace Soulseek.Network
                 return;
             }
 
+            Lazy<Task<IMessageConnection>> record = default;
+
             try
             {
-                await ChildConnectionDictionary.AddOrUpdate(
+                record = ChildConnectionDictionary.AddOrUpdate(
                     username,
                     new Lazy<Task<IMessageConnection>>(() => GetConnection()),
-                    (key, cachedConnectionRecord) => new Lazy<Task<IMessageConnection>>(() => GetConnection(cachedConnectionRecord))).Value.ConfigureAwait(false);
+                    (key, cachedConnectionRecord) => new Lazy<Task<IMessageConnection>>(() => GetConnection(cachedConnectionRecord)));
+
+                await record.Value.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 var msg = $"Failed to establish an inbound direct child connection to {username} ({c.IPEndPoint}): {ex.Message}";
                 Diagnostic.Debug($"{msg} (type: {c.Type}, id: {c.Id})");
                 Diagnostic.Debug($"Purging child connection cache of failed connection to {username} ({c.IPEndPoint})");
-                ChildConnectionDictionary.TryRemove(username, out _);
+
+                // remove *exactly* the failed connection, and the username if the connection is removed
+                var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
+                var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(username, record);
+
+                if (collection.Remove(recordToRemove))
+                {
+                    Diagnostic.Debug($"Successfully removed failed connection to {username} ({c.IPEndPoint})");
+                }
+
                 throw new ConnectionException(msg, ex);
             }
 
@@ -558,12 +571,19 @@ namespace Soulseek.Network
                 return;
             }
 
+            Lazy<Task<IMessageConnection>> record = default;
+
             try
             {
-                await ChildConnectionDictionary.GetOrAdd(
+                record = ChildConnectionDictionary.GetOrAdd(
                     r.Username,
-                    key => new Lazy<Task<IMessageConnection>>(() => GetConnection())).Value.ConfigureAwait(false);
+                    key => new Lazy<Task<IMessageConnection>>(() => GetConnection()));
 
+                await record.Value.ConfigureAwait(false);
+
+                // cached will be set to false if GetConnection() executes, meaning the value factory was invoked, meaning
+                // GetOrAdd was the Add instead of the Get, meaning the connection was cached.  if it's still true, it
+                // was the Get and nothing changed; we awaited the existing Lazy Task.
                 if (cached)
                 {
                     Diagnostic.Debug($"Child connection from {r.Username} ({r.IPEndPoint}) for token {r.Token} ignored; connection already exists.");
@@ -573,34 +593,15 @@ namespace Soulseek.Network
             {
                 var msg = $"Failed to establish an inbound indirect child connection to {r.Username} ({r.IPEndPoint}): {ex.Message}";
                 Diagnostic.Debug(msg);
+                Diagnostic.Debug($"Purging child connection cache of failed connection to {r.Username} ({r.IPEndPoint}).");
 
-                // only purge the connection if the thrown exception is something other than OperationCanceledException. if this
-                // is thrown then a direct connection superseded this connection while it was being established, and
-                // ChildConnectionDictionary contains the new, direct connection.
-                if (!(ex is OperationCanceledException))
+                // remove *exactly* the failed connection, and the username if the connection is removed
+                var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
+                var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(r.Username, record);
+
+                if (collection.Remove(recordToRemove))
                 {
-                    Diagnostic.Debug($"Purging child connection cache of failed connection to {r.Username} ({r.IPEndPoint}).");
-
-                    // remove the current record, which *should* be the one we added above.
-                    ChildConnectionDictionary.TryRemove(r.Username, out var removed);
-
-                    try
-                    {
-                        var connection = await removed.Value.ConfigureAwait(false);
-
-                        // if the connection we removed is Direct, then a direct connection managed to come in after this attempt
-                        // had timed out or failed, but before that connection was able to cancel the pending token this should be
-                        // an extreme edge case, but log it as a warning so we can see how common it is.
-                        if (connection.Type.HasFlag(ConnectionTypes.Direct))
-                        {
-                            Diagnostic.Warning($"Erroneously purged direct child connection to {r.Username} upon indirect failure");
-                            ChildConnectionDictionary.TryAdd(r.Username, removed);
-                        }
-                    }
-                    catch
-                    {
-                        // noop
-                    }
+                    Diagnostic.Debug($"Successfully removed failed connection to {r.Username} ({r.IPEndPoint})");
                 }
 
                 throw new ConnectionException(msg, ex);
