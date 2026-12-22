@@ -287,74 +287,83 @@ namespace Soulseek.Network
                 Diagnostic.Debug($"Inbound child connection to {username} ({c.IPEndPoint}) accepted. (type: {c.Type}, id: {c.Id}");
 
                 var superseded = false;
-
-                var connection = ConnectionFactory.GetDistributedConnection(
-                    username,
-                    c.IPEndPoint,
-                    SoulseekClient.Options.DistributedConnectionOptions,
-                    c.HandoffTcpClient());
-
-                Diagnostic.Debug($"Inbound child connection to {username} ({connection.IPEndPoint}) handed off. (old: {c.Id}, new: {connection.Id})");
-                c.Dispose();
-
-                connection.Type = ConnectionTypes.Inbound | ConnectionTypes.Direct;
-                connection.MessageRead += SoulseekClient.DistributedMessageHandler.HandleChildMessageRead;
-                connection.MessageWritten += SoulseekClient.DistributedMessageHandler.HandleChildMessageWritten;
-                connection.Disconnected += (sender, args) => ((IConnection)sender).Dispose();
-
-                if (cachedConnectionRecord != null)
-                {
-                    if (PendingInboundIndirectConnectionDictionary.TryGetValue(username, out var pendingCts))
-                    {
-                        // cancel any connection pending due to a ConnectToPeer message; we don't want it to succeed because the
-                        // remote client would supersede this connection with it.
-                        Diagnostic.Debug($"Cancelling pending indirect child connection to {username}");
-                        pendingCts.Cancel();
-                    }
-
-                    try
-                    {
-                        // because we cancelled any pending connection above, the Lazy<> function has completed executing and we
-                        // know that awaiting .Value will return immediately, allowing us to tear down the existing connection.
-                        var cachedConnection = await cachedConnectionRecord.Value.ConfigureAwait(false);
-                        cachedConnection.Disconnected -= ChildConnection_Disconnected;
-                        Diagnostic.Debug($"Superseding existing child connection to {username} ({cachedConnection.IPEndPoint}) (old: {c.Id}, new: {connection.Id}");
-                        cachedConnection.Disconnect("Superseded.");
-                        cachedConnection.Dispose();
-                        superseded = true;
-                    }
-                    catch
-                    {
-                        // noop
-                    }
-                }
+                IMessageConnection connection = null;
 
                 try
                 {
+                    connection = ConnectionFactory.GetDistributedConnection(
+                        username,
+                        c.IPEndPoint,
+                        SoulseekClient.Options.DistributedConnectionOptions,
+                        c.HandoffTcpClient());
+
+                    Diagnostic.Debug($"Inbound child connection to {username} ({connection.IPEndPoint}) handed off. (old: {c.Id}, new: {connection.Id})");
+                    c.Dispose();
+
+                    connection.Type = ConnectionTypes.Inbound | ConnectionTypes.Direct;
+                    connection.MessageRead += SoulseekClient.DistributedMessageHandler.HandleChildMessageRead;
+                    connection.MessageWritten += SoulseekClient.DistributedMessageHandler.HandleChildMessageWritten;
+                    connection.Disconnected += (sender, args) => ((IConnection)sender).Dispose();
+
+                    if (cachedConnectionRecord != null)
+                    {
+                        if (PendingInboundIndirectConnectionDictionary.TryGetValue(username, out var pendingCts))
+                        {
+                            // cancel any connection pending due to a ConnectToPeer message; we don't want it to succeed because the
+                            // remote client would supersede this connection with it.
+                            Diagnostic.Debug($"Cancelling pending indirect child connection to {username}");
+
+                            try
+                            {
+                                pendingCts.Cancel();
+                            }
+                            catch (ObjectDisposedException)
+                            {
+                                // noop; already completed
+                            }
+                        }
+
+                        try
+                        {
+                            // because we cancelled any pending connection above, the Lazy<> function has completed executing and we
+                            // know that awaiting .Value will return immediately, allowing us to tear down the existing connection.
+                            var cachedConnection = await cachedConnectionRecord.Value.ConfigureAwait(false);
+                            cachedConnection.Disconnected -= ChildConnection_Disconnected;
+                            Diagnostic.Debug($"Superseding existing child connection to {username} ({cachedConnection.IPEndPoint}) (old: {c.Id}, new: {connection.Id}");
+                            cachedConnection.Disconnect("Superseded.");
+                            cachedConnection.Dispose();
+                            superseded = true;
+                        }
+                        catch
+                        {
+                            // noop
+                        }
+                    }
+
                     connection.StartReadingContinuously();
 
                     await connection.WriteAsync(GetBranchInformation()).ConfigureAwait(false);
+
+                    connection.Disconnected += ChildConnection_Disconnected;
+
+                    Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
+                    Diagnostic.Info($"{(superseded ? "Updated" : "Added")} child connection to {connection.Username} ({connection.IPEndPoint})");
+
+                    if (!superseded)
+                    {
+                        ChildAdded?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
+                        StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
+                    }
+
+                    _ = UpdateStatusEventuallyAsync().ConfigureAwait(false);
+
+                    return connection;
                 }
                 catch
                 {
-                    connection.Dispose();
+                    connection?.TryDispose();
                     throw;
                 }
-
-                connection.Disconnected += ChildConnection_Disconnected;
-
-                Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
-                Diagnostic.Info($"{(superseded ? "Updated" : "Added")} child connection to {connection.Username} ({connection.IPEndPoint})");
-
-                if (!superseded)
-                {
-                    ChildAdded?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
-                    StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
-                }
-
-                _ = UpdateStatusEventuallyAsync().ConfigureAwait(false);
-
-                return connection;
             }
         }
 
