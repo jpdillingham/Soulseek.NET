@@ -362,6 +362,22 @@ namespace Soulseek.Network
                 catch
                 {
                     connection?.TryDispose();
+
+                    // the remote client considers this connection to have replaced the cached one, so tear that down too. this does
+                    // nothing if it was already superseded above
+                    if (cachedConnectionRecord != null)
+                    {
+                        try
+                        {
+                            var cachedConnection = await cachedConnectionRecord.Value.ConfigureAwait(false);
+                            cachedConnection.TryDispose();
+                        }
+                        catch
+                        {
+                            // noop; the cached connection was never established
+                        }
+                    }
+
                     throw;
                 }
             }
