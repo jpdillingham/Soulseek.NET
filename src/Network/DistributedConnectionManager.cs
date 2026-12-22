@@ -255,7 +255,13 @@ namespace Soulseek.Network
                     new Lazy<Task<IMessageConnection>>(() => GetConnection()),
                     (key, cachedConnectionRecord) => new Lazy<Task<IMessageConnection>>(() => GetConnection(cachedConnectionRecord)));
 
-                await record.Value.ConfigureAwait(false);
+                var connection = await record.Value.ConfigureAwait(false);
+
+                // cover any edge case that might have caused the connection to drop before GetConnection() returns
+                if (connection.State != ConnectionState.Connected)
+                {
+                    throw new ConnectionException("Connection closed unexpectedly");
+                }
             }
             catch (Exception ex)
             {
@@ -579,7 +585,13 @@ namespace Soulseek.Network
                     r.Username,
                     key => new Lazy<Task<IMessageConnection>>(() => GetConnection()));
 
-                await record.Value.ConfigureAwait(false);
+                var connection = await record.Value.ConfigureAwait(false);
+
+                // cover any edge case that might have caused the connection to drop before GetConnection() returns
+                if (connection.State != ConnectionState.Connected)
+                {
+                    throw new ConnectionException("Connection closed unexpectedly");
+                }
 
                 // cached will be set to false if GetConnection() executes, meaning the value factory was invoked, meaning
                 // GetOrAdd was the Add instead of the Get, meaning the connection was cached.  if it's still true, it
