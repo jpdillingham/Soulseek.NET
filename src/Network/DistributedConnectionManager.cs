@@ -257,7 +257,8 @@ namespace Soulseek.Network
 
                 var connection = await record.Value.ConfigureAwait(false);
 
-                // cover any edge case that might have caused the connection to drop before GetConnection() retudrns
+                // this check is required; if the connection dropped before the task completed, ChildConnection_Disconnected
+                // will have left the record in place, and it must be removed here (by throwing)
                 if (connection.State != ConnectionState.Connected)
                 {
                     throw new ConnectionException("Connection closed unexpectedly");
@@ -587,7 +588,8 @@ namespace Soulseek.Network
 
                 var connection = await record.Value.ConfigureAwait(false);
 
-                // cover any edge case that might have caused the connection to drop before GetConnection() returns
+                // this check is required; if the connection dropped before the task completed, ChildConnection_Disconnected
+                // will have left the record in place, and it must be removed here (by throwing)
                 if (connection.State != ConnectionState.Connected)
                 {
                     throw new ConnectionException("Connection closed unexpectedly");
