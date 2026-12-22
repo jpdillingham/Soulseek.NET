@@ -2219,18 +2219,13 @@ namespace Soulseek.Tests.Unit.Network
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
 
-            var dict2 = manager.GetProperty<ConcurrentDictionary<string, IPEndPoint>>("ChildDictionary");
-            dict2.TryAdd("foo", conn.Object.IPEndPoint);
-
             using (manager)
             {
                 manager.SetProperty("ChildConnectionDictionary", dict);
-                manager.SetProperty("ChildDictionary", dict2);
 
                 manager.InvokeMethod("ChildConnection_Disconnected", conn.Object, new ConnectionDisconnectedEventArgs(message));
 
                 Assert.Empty(dict);
-                Assert.Empty(dict2);
             }
         }
 
@@ -2244,9 +2239,6 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
-
-            var dict2 = manager.GetProperty<ConcurrentDictionary<string, IPEndPoint>>("ChildDictionary");
-            dict2.TryAdd("foo", conn.Object.IPEndPoint);
 
             using (manager)
             {
@@ -2271,9 +2263,6 @@ namespace Soulseek.Tests.Unit.Network
 
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn.Object)));
-
-            var dict2 = manager.GetProperty<ConcurrentDictionary<string, IPEndPoint>>("ChildDictionary");
-            dict2.TryAdd("foo", conn.Object.IPEndPoint);
 
             using (manager)
             {
@@ -4069,16 +4058,11 @@ namespace Soulseek.Tests.Unit.Network
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn1.Object)));
             dict.TryAdd("bar", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(conn2.Object)));
 
-            var dict2 = manager.GetProperty<ConcurrentDictionary<string, IPEndPoint>>("ChildDictionary");
-            dict2.TryAdd("foo", conn1.Object.IPEndPoint);
-            dict2.TryAdd("bar", conn2.Object.IPEndPoint);
-
             using (manager)
             {
                 manager.RemoveAndDisposeAll();
 
                 Assert.Empty(dict);
-                Assert.Empty(dict2);
             }
 
             conn1.Verify(m => m.Dispose(), Times.AtLeastOnce);
@@ -4101,20 +4085,15 @@ namespace Soulseek.Tests.Unit.Network
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(bad.Object)));
             dict.TryAdd("bar", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(good.Object)));
 
-            var dict2 = manager.GetProperty<ConcurrentDictionary<string, IPEndPoint>>("ChildDictionary");
-            dict2.TryAdd("foo", bad.Object.IPEndPoint);
-            dict2.TryAdd("bar", good.Object.IPEndPoint);
-
             using (manager)
             {
                 var ex = Record.Exception(() => manager.RemoveAndDisposeAll());
 
                 Assert.Null(ex);
 
-                // the failed dispose must not strand entries in either dictionary,
+                // the failed dispose must not strand entries in the dictionary,
                 // and must not abort the loop before the remaining children are disposed
                 Assert.Empty(dict);
-                Assert.Empty(dict2);
             }
 
             good.Verify(m => m.Dispose(), Times.AtLeastOnce);
@@ -4129,16 +4108,12 @@ namespace Soulseek.Tests.Unit.Network
             var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
             dict.TryAdd("foo", new Lazy<Task<IMessageConnection>>(() => Task.FromException<IMessageConnection>(new Exception("connect failed"))));
 
-            var dict2 = manager.GetProperty<ConcurrentDictionary<string, IPEndPoint>>("ChildDictionary");
-            dict2.TryAdd("foo", new IPEndPoint(IPAddress.None, 0));
-
             using (manager)
             {
                 var ex = Record.Exception(() => manager.RemoveAndDisposeAll());
 
                 Assert.Null(ex);
                 Assert.Empty(dict);
-                Assert.Empty(dict2);
             }
         }
 
@@ -4191,6 +4166,7 @@ namespace Soulseek.Tests.Unit.Network
             var mock = new Mock<IMessageConnection>();
             mock.Setup(m => m.Username).Returns(username);
             mock.Setup(m => m.IPEndPoint).Returns(endpoint ?? new IPEndPoint(IPAddress.None, 0));
+            mock.Setup(m => m.State).Returns(ConnectionState.Connected);
 
             return mock;
         }

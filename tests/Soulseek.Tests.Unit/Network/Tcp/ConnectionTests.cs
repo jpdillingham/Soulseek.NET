@@ -541,10 +541,14 @@ namespace Soulseek.Tests.Unit.Network.Tcp
                         var stream = server.GetStream();
                         var buffer = new byte[1024];
 
+#pragma warning disable CA2022 // Avoid inexact read with 'Stream.Read'
+
                         await stream.ReadAsync(buffer, 0, 3); // auth greeting
+
                         await stream.WriteAsync(new byte[] { 0x05, 0x00 }, 0, 2); // anonymous auth accepted
 
                         await stream.ReadAsync(buffer, 0, 10); // connect request
+#pragma warning restore CA2022 // Avoid inexact read with 'Stream.Read'
 
                         if (partialResponse.Length > 0)
                         {

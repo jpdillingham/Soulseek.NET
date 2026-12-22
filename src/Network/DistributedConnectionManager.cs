@@ -145,7 +145,7 @@ namespace Soulseek.Network
         /// <summary>
         ///     Gets a value indicating whether child connections can be accepted.
         /// </summary>
-        public bool CanAcceptChildren => Enabled && AcceptChildren && (HasParent || IsBranchRoot) && ChildDictionary.Count < ChildLimit;
+        public bool CanAcceptChildren => Enabled && AcceptChildren && (HasParent || IsBranchRoot) && Children.Count < ChildLimit;
 
         /// <summary>
         ///     Gets the number of allowed concurrent child connections.
@@ -155,7 +155,13 @@ namespace Soulseek.Network
         /// <summary>
         ///     Gets the current list of child connections.
         /// </summary>
-        public IReadOnlyCollection<(string Username, IPEndPoint IPEndPoint)> Children => ChildDictionary.Select(c => (c.Key, c.Value)).ToList().AsReadOnly();
+        public IReadOnlyCollection<(string Username, IPEndPoint IPEndPoint)> Children =>
+            ChildConnectionDictionary
+                .Where(record =>
+                    record.Value.IsValueCreated // Lazy<T> has been evaluated
+                    && record.Value.Value.Status == TaskStatus.RanToCompletion // Task<T> complete
+                    && record.Value.Value.Result.State == ConnectionState.Connected) // MessageConnection connected
+                .Select(record => (record.Key, record.Value.Value.Result.IPEndPoint)).ToList().AsReadOnly();
 
         /// <summary>
         ///     Gets a value indicating whether a parent connection is established.
@@ -192,19 +198,6 @@ namespace Soulseek.Network
         ///     </para>
         /// </remarks>
         private ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>> ChildConnectionDictionary { get; set; } = new ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>();
-
-        /// <remarks>
-        ///     <para>Provides a collection of chilren for which a connection was successfully negotiated.</para>
-        ///     <para>
-        ///         Unlike <see cref="ChildConnectionDictionary"/>, this collection does not include children for which a
-        ///         connection is being established, making it a better representation of children that have successfully
-        ///         connected for status reporting purposes.
-        ///     </para>
-        ///     <para>
-        ///         This collection is redundant but was introduced to get around issues capturing an accurate count for status updates.
-        ///     </para>
-        /// </remarks>
-        private ConcurrentDictionary<string, IPEndPoint> ChildDictionary { get; set; } = new ConcurrentDictionary<string, IPEndPoint>();
 
         private IConnectionFactory ConnectionFactory { get; }
         private IDiagnosticFactory Diagnostic { get; }
@@ -247,7 +240,7 @@ namespace Soulseek.Network
 
             if (!CanAcceptChildren)
             {
-                Diagnostic.Debug($"Inbound child connection to {username} ({c.IPEndPoint}) rejected: enabled {Enabled}; has parent: {HasParent}; is branch root: {IsBranchRoot}; children: {ChildDictionary.Count}/{ChildLimit}");
+                Diagnostic.Debug($"Inbound child connection to {username} ({c.IPEndPoint}) rejected: enabled {Enabled}; has parent: {HasParent}; is branch root: {IsBranchRoot}; children: {Children.Count}/{ChildLimit}");
                 c.Dispose();
                 await UpdateStatusAsync().ConfigureAwait(false);
                 return;
@@ -329,8 +322,6 @@ namespace Soulseek.Network
                 }
 
                 connection.Disconnected += ChildConnection_Disconnected;
-
-                ChildDictionary.AddOrUpdate(username, connection.IPEndPoint, (k, v) => connection.IPEndPoint);
 
                 Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
                 Diagnostic.Info($"{(superseded ? "Updated" : "Added")} child connection to {connection.Username} ({connection.IPEndPoint})");
@@ -562,7 +553,7 @@ namespace Soulseek.Network
 
             if (!CanAcceptChildren)
             {
-                Diagnostic.Debug($"Inbound child connection to {r.Username} ({r.IPEndPoint}) rejected: enabled {Enabled}; has parent: {HasParent}; is branch root: {IsBranchRoot}; children: {ChildDictionary.Count}/{ChildLimit}");
+                Diagnostic.Debug($"Inbound child connection to {r.Username} ({r.IPEndPoint}) rejected: enabled {Enabled}; has parent: {HasParent}; is branch root: {IsBranchRoot}; children: {Children.Count}/{ChildLimit}");
                 await UpdateStatusAsync().ConfigureAwait(false);
                 return;
             }
@@ -660,8 +651,6 @@ namespace Soulseek.Network
 
                 connection.Disconnected += ChildConnection_Disconnected;
 
-                ChildDictionary.AddOrUpdate(r.Username, connection.IPEndPoint, (k, v) => connection.IPEndPoint);
-
                 Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
                 Diagnostic.Info($"Added child connection to {connection.Username} ({connection.IPEndPoint})");
                 ChildAdded?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
@@ -713,8 +702,6 @@ namespace Soulseek.Network
                     }
                 }
             }
-
-            ChildDictionary.Clear();
         }
 
         /// <summary>
@@ -771,7 +758,7 @@ namespace Soulseek.Network
                 var status = new StringBuilder()
                     .Append($"Requesting parent: {haveNoParents}, ")
                     .Append($"Branch level: {branchLevel}, Branch root: {branchRoot}, ")
-                    .Append($"Number of children: {ChildDictionary.Count}/{ChildLimit}, Accepting children: {canAcceptChildren}");
+                    .Append($"Number of children: {Children.Count}/{ChildLimit}, Accepting children: {canAcceptChildren}");
 
                 if (!status.ToString().Equals(LastStatus, StringComparison.InvariantCultureIgnoreCase))
                 {
@@ -823,7 +810,6 @@ namespace Soulseek.Network
         {
             var connection = (IMessageConnection)sender;
             ChildConnectionDictionary.TryRemove(connection.Username, out _);
-            ChildDictionary.TryRemove(connection.Username, out _);
 
             Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
             Diagnostic.Info($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected{(e.Message == null ? "." : $": {e.Message}")}");
