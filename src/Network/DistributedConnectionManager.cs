@@ -251,13 +251,13 @@ namespace Soulseek.Network
             try
             {
                 record = ChildConnectionDictionary.AddOrUpdate(
-                    username,
-                    new Lazy<Task<IMessageConnection>>(() => GetConnection()),
-                    (key, cachedConnectionRecord) => new Lazy<Task<IMessageConnection>>(() => GetConnection(cachedConnectionRecord)));
+                    key: username,
+                    addValue: new Lazy<Task<IMessageConnection>>(() => GetConnection()),
+                    updateValueFactory: (key, cachedConnectionRecord) => new Lazy<Task<IMessageConnection>>(() => GetConnection(cachedConnectionRecord)));
 
                 var connection = await record.Value.ConfigureAwait(false);
 
-                // cover any edge case that might have caused the connection to drop before GetConnection() returns
+                // cover any edge case that might have caused the connection to drop before GetConnection() retudrns
                 if (connection.State != ConnectionState.Connected)
                 {
                     throw new ConnectionException("Connection closed unexpectedly");
@@ -582,8 +582,8 @@ namespace Soulseek.Network
             try
             {
                 record = ChildConnectionDictionary.GetOrAdd(
-                    r.Username,
-                    key => new Lazy<Task<IMessageConnection>>(() => GetConnection()));
+                    key: r.Username,
+                    valueFactory: key => new Lazy<Task<IMessageConnection>>(() => GetConnection()));
 
                 var connection = await record.Value.ConfigureAwait(false);
 
