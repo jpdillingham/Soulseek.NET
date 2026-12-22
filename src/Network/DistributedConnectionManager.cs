@@ -821,43 +821,40 @@ namespace Soulseek.Network
             }
         }
 
-        private async void ChildConnection_Disconnected(object sender, ConnectionDisconnectedEventArgs e)
+        private void ChildConnection_Disconnected(object sender, ConnectionDisconnectedEventArgs e)
         {
             var connection = (IMessageConnection)sender;
 
             if (ChildConnectionDictionary.TryGetValue(connection.Username, out var record))
             {
-                IMessageConnection storedConnection = null;
+                // only inspect completed records, so that this never blocks. an incomplete record is either a replacement for
+                // this connection, or this connection still being set up; in the latter case the method that added the record
+                // checks the connection state after the task completes, and removes the record if it isn't connected.
+                // IMPORTANT! because we're only looking at completed tasks, it is critical that we check the connection status
+                //            of each connection before concluding the new-connection flow (GetOrAdd or AddOrUpdate)
+                var isStored = record.IsValueCreated
+                    && record.Value.Status == TaskStatus.RanToCompletion
+                    && ReferenceEquals(connection, record.Value.Result);
 
-                try
+                var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
+                var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(connection.Username, record);
+
+                // remove *exactly* the disconnected connection
+                // if it is stored, this is the active connection for this user
+                // if it is not stored or Remove() does nothing, it either:
+                //   1) was superseded by another connection, swapping the dictionary entry with another connection (whether stored or not,
+                //      another thread could have swapped it between the storage check and the call to Remove(); this isn't a TOCTOU problem)
+                //   2) the task wasn't in state RanToCompletion when we checked, so something went wrong after the dictionary was updated,
+                //      but before the Lazy<> connection logic completed; this is the incomplete case
+                // we don't fire events for either case because the child is either still connected (superseded) or was never finalized (incomplete)
+                if (!isStored || !collection.Remove(recordToRemove))
                 {
-                    // wait for the Lazy and then await the Task to get the connection
-                    storedConnection = await record.Value.ConfigureAwait(false);
-                }
-                catch
-                {
-                    // noop; something went wrong and the logic to establish the connection threw and somehow left
-                    //       the connection in the dictionary
+                    Diagnostic.Debug($"Superseded or incomplete child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
+                    connection.TryDispose();
+                    return;
                 }
 
-                // if this is null the attempt to establish the stored connection failed, meaning the child is really gone
-                if (storedConnection is not null)
-                {
-                    // remove *exactly* the disconnected connection
-                    var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
-                    var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(connection.Username, record);
-
-                    // if the stored connection isn't the one that disconnected, or if the record was replaced before we could
-                    // remove it, this connection was superseded and the child is still connected; don't raise any events
-                    if (!ReferenceEquals(connection, storedConnection) || !collection.Remove(recordToRemove))
-                    {
-                        Diagnostic.Debug($"Superseded child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
-                        connection.Dispose();
-                        return;
-                    }
-
-                    Diagnostic.Debug($"Successfully removed disconnected connection to {connection.Username} ({connection.IPEndPoint})");
-                }
+                Diagnostic.Debug($"Successfully removed disconnected connection to {connection.Username} ({connection.IPEndPoint})");
             }
 
             Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
@@ -865,7 +862,7 @@ namespace Soulseek.Network
             ChildDisconnected?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
             StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
 
-            connection.Dispose();
+            connection.TryDispose();
 
             _ = UpdateStatusEventuallyAsync().ConfigureAwait(false);
         }
