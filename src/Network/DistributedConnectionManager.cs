@@ -807,10 +807,44 @@ namespace Soulseek.Network
             }
         }
 
-        private void ChildConnection_Disconnected(object sender, ConnectionDisconnectedEventArgs e)
+        private async void ChildConnection_Disconnected(object sender, ConnectionDisconnectedEventArgs e)
         {
             var connection = (IMessageConnection)sender;
-            ChildConnectionDictionary.TryRemove(connection.Username, out _);
+
+            if (ChildConnectionDictionary.TryGetValue(connection.Username, out var record))
+            {
+                IMessageConnection storedConnection = null;
+
+                try
+                {
+                    // wait for the Lazy and then await the Task to get the connection
+                    storedConnection = await record.Value.ConfigureAwait(false);
+                }
+                catch
+                {
+                    // noop; something went wrong and the logic to establish the connection threw and somehow left
+                    //       the connection in the dictionary
+                }
+
+                // if this is null the attempt to establish the stored connection failed, meaning the child is really gone
+                if (storedConnection is not null)
+                {
+                    // remove *exactly* the disconnected connection
+                    var collection = (ICollection<KeyValuePair<string, Lazy<Task<IMessageConnection>>>>)ChildConnectionDictionary;
+                    var recordToRemove = new KeyValuePair<string, Lazy<Task<IMessageConnection>>>(connection.Username, record);
+
+                    // if the stored connection isn't the one that disconnected, or if the record was replaced before we could
+                    // remove it, this connection was superseded and the child is still connected; don't raise any events
+                    if (!ReferenceEquals(connection, storedConnection) || !collection.Remove(recordToRemove))
+                    {
+                        Diagnostic.Debug($"Superseded child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
+                        connection.Dispose();
+                        return;
+                    }
+
+                    Diagnostic.Debug($"Successfully removed disconnected connection to {connection.Username} ({connection.IPEndPoint})");
+                }
+            }
 
             Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
             Diagnostic.Info($"Child connection to {connection.Username} ({connection.IPEndPoint}) disconnected{(e.Message == null ? "." : $": {e.Message}")}");
