@@ -155,12 +155,13 @@ namespace Soulseek.Network
         /// <summary>
         ///     Gets the current list of child connections.
         /// </summary>
-        public IReadOnlyCollection<(string Username, IPEndPoint IPEndPoint)> Children => ChildConnectionDictionary
-        .Where(record =>
-            record.Value.IsValueCreated // Lazy<T> has been evaluated
-            && record.Value.Value.Status == TaskStatus.RanToCompletion // Task<T> complete
-            && record.Value.Value.Result.State == ConnectionState.Connected) // MessageConnection connected
-        .Select(record => (record.Key, record.Value.Value.Result.IPEndPoint)).ToList().AsReadOnly();
+        public IReadOnlyCollection<(string Username, IPEndPoint IPEndPoint)> Children =>
+            ChildConnectionDictionary
+                .Where(record =>
+                    record.Value.IsValueCreated // Lazy<T> has been evaluated
+                    && record.Value.Value.Status == TaskStatus.RanToCompletion // Task<T> complete
+                    && record.Value.Value.Result.State == ConnectionState.Connected) // MessageConnection connected
+                .Select(record => (record.Key, record.Value.Value.Result.IPEndPoint)).ToList().AsReadOnly();
 
         /// <summary>
         ///     Gets a value indicating whether a parent connection is established.
