@@ -1115,8 +1115,8 @@ namespace Soulseek.Tests.Unit.Network
         }
 
         [Trait("Category", "AddChildConnectionAsync")]
-        [Theory(DisplayName = "AddChildConnectionAsync CTPR produces warning and replaces if wrong connection is purged"), AutoData]
-        internal async Task AddChildConnectionAsync_Ctpr_Produces_Warning_And_Replaces_If_Wrong_Connection_Is_Purged(ConnectToPeerResponse ctpr)
+        [Theory(DisplayName = "AddChildConnectionAsync CTPR does not purge superseding connection on throw"), AutoData]
+        internal async Task AddChildConnectionAsync_Ctpr_Does_Not_Purge_Superseding_Connection_On_Throw(ConnectToPeerResponse ctpr)
         {
             var expectedEx = new Exception("foo");
 
@@ -1161,9 +1161,97 @@ namespace Soulseek.Tests.Unit.Network
                 var remainingConn = await remainingRecord.Value;
 
                 Assert.Equal(directConn.Object, remainingConn);
+                directConn.Verify(m => m.Dispose(), Times.Never);
             }
 
-            mocks.Diagnostic.Verify(m => m.Warning(It.Is<string>(s => s.ContainsInsensitive("Erroneously purged direct child connection")), It.IsAny<Exception>()), Times.Once);
+            conn.Verify(m => m.Dispose(), Times.Once);
+        }
+
+        [Trait("Category", "AddChildConnectionAsync")]
+        [Theory(DisplayName = "AddChildConnectionAsync CTPR disposes connection and removes record if setup throws")]
+        [InlineData("attempting diagnostic", false)]
+        [InlineData("GetDistributedConnection", false)]
+        [InlineData("ConnectAsync", true)]
+        [InlineData("PierceFirewall write", true)]
+        [InlineData("branch information write", true)]
+        [InlineData("established diagnostic", true)]
+        [InlineData("added diagnostic", true)]
+        [InlineData("ChildAdded", true)]
+        [InlineData("StateChanged", true)]
+        internal async Task AddChildConnectionAsync_Ctpr_Disposes_Connection_And_Removes_Record_If_Setup_Throws(string source, bool connectionCreated)
+        {
+            var username = "foo";
+            var endpoint = new IPEndPoint(IPAddress.Loopback, 1);
+            var ctpr = new ConnectToPeerResponse(username, "D", endpoint, 1, false);
+            var expectedEx = new Exception(source);
+
+            var (manager, mocks) = GetFixture();
+
+            var conn = GetMessageConnectionMock(username, endpoint);
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username, endpoint, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn.Object);
+
+            var parent = new Mock<IMessageConnection>();
+            parent.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            using (manager)
+            {
+                manager.SetProperty("ParentConnection", parent.Object);
+
+                switch (source)
+                {
+                    case "attempting diagnostic":
+                        mocks.Diagnostic.Setup(m => m.Debug(It.Is<string>(s => s.StartsWith("Attempting inbound indirect child connection"))))
+                            .Throws(expectedEx);
+                        break;
+                    case "GetDistributedConnection":
+                        mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username, endpoint, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                            .Throws(expectedEx);
+                        break;
+                    case "ConnectAsync":
+                        conn.Setup(m => m.ConnectAsync(It.IsAny<CancellationToken>()))
+                            .Returns(Task.FromException(expectedEx));
+                        break;
+                    case "PierceFirewall write":
+                        conn.SetupSequence(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+                            .Returns(Task.FromException(expectedEx));
+                        break;
+                    case "branch information write":
+                        conn.SetupSequence(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+                            .Returns(Task.CompletedTask)
+                            .Returns(Task.FromException(expectedEx));
+                        break;
+                    case "established diagnostic":
+                        mocks.Diagnostic.Setup(m => m.Debug(It.Is<string>(s => s.StartsWith("Child connection to") && s.Contains("established"))))
+                            .Throws(expectedEx);
+                        break;
+                    case "added diagnostic":
+                        mocks.Diagnostic.Setup(m => m.Info(It.Is<string>(s => s.StartsWith("Added child connection"))))
+                            .Throws(expectedEx);
+                        break;
+                    case "ChildAdded":
+                        manager.ChildAdded += (sender, args) => throw expectedEx;
+                        break;
+                    case "StateChanged":
+                        manager.StateChanged += (sender, args) => throw expectedEx;
+                        break;
+                    default:
+                        throw new ArgumentException($"Unknown source: {source}", nameof(source));
+                }
+
+                var ex = await Record.ExceptionAsync(() => manager.GetOrAddChildConnectionAsync(ctpr));
+
+                Assert.IsType<ConnectionException>(ex);
+                Assert.Same(expectedEx, ex.InnerException);
+
+                // verify before the manager is disposed, so we know that the failure is what disposed the connection
+                conn.Verify(m => m.Dispose(), connectionCreated ? Times.Once() : Times.Never());
+
+                Assert.Empty(manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary"));
+                Assert.Empty(manager.GetProperty<ConcurrentDictionary<string, CancellationTokenSource>>("PendingInboundIndirectConnectionDictionary"));
+            }
         }
 
         [Trait("Category", "AddChildConnectionAsync")]

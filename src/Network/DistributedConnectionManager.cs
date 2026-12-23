@@ -649,56 +649,60 @@ namespace Soulseek.Network
             async Task<IMessageConnection> GetConnection()
             {
                 cached = false;
+                IMessageConnection connection = null;
 
-                Diagnostic.Debug($"Attempting inbound indirect child connection to {r.Username} ({r.IPEndPoint}) for token {r.Token}");
-
-                var connection = ConnectionFactory.GetDistributedConnection(
-                    r.Username,
-                    r.IPEndPoint,
-                    SoulseekClient.Options.DistributedConnectionOptions);
-
-                connection.Type = ConnectionTypes.Inbound | ConnectionTypes.Indirect;
-                connection.MessageRead += SoulseekClient.DistributedMessageHandler.HandleChildMessageRead;
-                connection.MessageWritten += SoulseekClient.DistributedMessageHandler.HandleChildMessageWritten;
-                connection.Disconnected += (sender, args) => ((IConnection)sender).Dispose();
-
-                using (var cts = new CancellationTokenSource())
+                try
                 {
-                    // add a record to the pending dictionary so we can tell whether the following code is waiting
-                    PendingInboundIndirectConnectionDictionary.AddOrUpdate(r.Username, cts, (username, existingCts) => cts);
+                    Diagnostic.Debug($"Attempting inbound indirect child connection to {r.Username} ({r.IPEndPoint}) for token {r.Token}");
 
-                    try
-                    {
-                        await connection.ConnectAsync(cts.Token).ConfigureAwait(false);
+                    connection = ConnectionFactory.GetDistributedConnection(
+                        r.Username,
+                        r.IPEndPoint,
+                        SoulseekClient.Options.DistributedConnectionOptions);
 
-                        var request = new PierceFirewall(r.Token);
-                        await connection.WriteAsync(request.ToByteArray(), cts.Token).ConfigureAwait(false);
+                    connection.Type = ConnectionTypes.Inbound | ConnectionTypes.Indirect;
+                    connection.MessageRead += SoulseekClient.DistributedMessageHandler.HandleChildMessageRead;
+                    connection.MessageWritten += SoulseekClient.DistributedMessageHandler.HandleChildMessageWritten;
+                    connection.Disconnected += (sender, args) => ((IConnection)sender).Dispose();
 
-                        await connection.WriteAsync(GetBranchInformation(), cts.Token).ConfigureAwait(false);
-                    }
-                    catch
+                    using (var cts = new CancellationTokenSource())
                     {
-                        connection.Dispose();
-                        throw;
+                        // add a record to the pending dictionary so we can tell whether the following code is waiting
+                        PendingInboundIndirectConnectionDictionary.AddOrUpdate(r.Username, cts, (username, existingCts) => cts);
+
+                        try
+                        {
+                            await connection.ConnectAsync(cts.Token).ConfigureAwait(false);
+
+                            var request = new PierceFirewall(r.Token);
+                            await connection.WriteAsync(request.ToByteArray(), cts.Token).ConfigureAwait(false);
+
+                            await connection.WriteAsync(GetBranchInformation(), cts.Token).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            // let everyone know this code is done executing and that .Value of the containing cache is safe to await
+                            // with no delay.
+                            PendingInboundIndirectConnectionDictionary.TryRemove(r.Username, out _);
+                        }
                     }
-                    finally
-                    {
-                        // let everyone know this code is done executing and that .Value of the containing cache is safe to await
-                        // with no delay.
-                        PendingInboundIndirectConnectionDictionary.TryRemove(r.Username, out _);
-                    }
+
+                    connection.Disconnected += ChildConnection_Disconnected;
+
+                    Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
+                    Diagnostic.Info($"Added child connection to {connection.Username} ({connection.IPEndPoint})");
+                    ChildAdded?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
+                    StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
+
+                    _ = UpdateStatusEventuallyAsync().ConfigureAwait(false);
+
+                    return connection;
                 }
-
-                connection.Disconnected += ChildConnection_Disconnected;
-
-                Diagnostic.Debug($"Child connection to {connection.Username} ({connection.IPEndPoint}) established. (type: {connection.Type}, id: {connection.Id})");
-                Diagnostic.Info($"Added child connection to {connection.Username} ({connection.IPEndPoint})");
-                ChildAdded?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
-                StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
-
-                _ = UpdateStatusEventuallyAsync().ConfigureAwait(false);
-
-                return connection;
+                catch
+                {
+                    connection?.TryDispose();
+                    throw;
+                }
             }
         }
 
