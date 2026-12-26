@@ -204,6 +204,8 @@ namespace Soulseek.Network
         private bool Disposed { get; set; }
         private bool Disposing { get; set; }
         private bool Enabled => SoulseekClient.Options.EnableDistributedNetwork;
+        private DateTime LastBroadcastTimestamp { get; set; }
+        private DateTime? ParentAdoptionTimestamp { get; set; }
         private string LastStatus { get; set; }
         private DateTime LastStatusTimestamp { get; set; }
         private int ParentBranchLevel { get; set; } = 0;
@@ -455,6 +457,8 @@ namespace Soulseek.Network
                     Diagnostic.Debug($"Successfully established {successfulConnections.Count} connections.");
 
                     (ParentConnection, ParentBranchLevel, ParentBranchRoot) = successfulConnections[0];
+                    ParentAdoptionTimestamp = DateTime.UtcNow;
+
                     Diagnostic.Debug($"Selected {ParentConnection.Username} as the best connection; branch root: {ParentBranchRoot}, branch level: {ParentBranchLevel}");
 
                     ParentConnection.Disconnected += ParentConnection_Disconnected;
@@ -526,6 +530,8 @@ namespace Soulseek.Network
                     connection?.Disconnect($"Broadcast failure: {ex.Message}");
                 }
             }
+
+            LastBroadcastTimestamp = DateTime.UtcNow;
 
             var sw = new Stopwatch();
             sw.Start();
@@ -1075,6 +1081,8 @@ namespace Soulseek.Network
 
         private async void ParentConnection_Disconnected(object sender, ConnectionDisconnectedEventArgs e)
         {
+            ParentAdoptionTimestamp = null;
+
             var connection = (IMessageConnection)sender;
 
             Diagnostic.Debug($"Parent connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
@@ -1204,6 +1212,20 @@ namespace Soulseek.Network
 
         private void WatchdogTimer_Elapsed(object sender, ElapsedEventArgs e)
         {
+            var connection = ParentConnection;
+
+            // if we have had our parent for more than 15 minutes and we haven't received any search requests from them
+            // for more than 15 minutes, disconnect them, which will trigger the candidate selection process with the
+            // parents we have cached.  if none of those work out the selection process will request a new list
+            if (connection?.State == ConnectionState.Connected
+                && ParentAdoptionTimestamp.HasValue
+                && ParentAdoptionTimestamp.Value.AddMilliseconds(WatchdogTime) < DateTime.UtcNow // parent must be connected at least as long as timeout
+                && LastBroadcastTimestamp.AddMilliseconds(WatchdogTime) < DateTime.UtcNow)
+            {
+                connection.Disconnect($"Time since last search exceeded inactivity timeout of {WatchdogTime / 60_000} minutes");
+                return; // don't spam the server
+            }
+
             if (Enabled && !HasParent && !IsBranchRoot && SoulseekClient.State.HasFlag(SoulseekClientStates.Connected) && SoulseekClient.State.HasFlag(SoulseekClientStates.LoggedIn))
             {
                 Diagnostic.Warning("No distributed parent connected.  Requesting a list of candidates.");

@@ -22,6 +22,7 @@ namespace Soulseek.Tests.Unit.Network
     using System.Collections.Generic;
     using System.Linq;
     using System.Net;
+    using System.Reflection;
     using System.Threading;
     using System.Threading.Tasks;
     using AutoFixture.Xunit2;
@@ -732,6 +733,53 @@ namespace Soulseek.Tests.Unit.Network
             }
         }
 
+        [Trait("Category", "BroadcastMessageAsync")]
+        [Theory(DisplayName = "BroadcastMessageAsync sets LastBroadcastTimestamp when there are no children"), AutoData]
+        public async Task BroadcastMessageAsync_Sets_LastBroadcastTimestamp_When_There_Are_No_Children(byte[] bytes)
+        {
+            var (manager, _) = GetFixture();
+
+            using (manager)
+            {
+                var start = DateTime.UtcNow;
+
+                await manager.BroadcastMessageAsync(bytes);
+
+                Assert.InRange(manager.GetProperty<DateTime>("LastBroadcastTimestamp"), start, DateTime.UtcNow);
+            }
+        }
+
+        [Trait("Category", "BroadcastMessageAsync")]
+        [Theory(DisplayName = "BroadcastMessageAsync sets LastBroadcastTimestamp without waiting for writes"), AutoData]
+        public async Task BroadcastMessageAsync_Sets_LastBroadcastTimestamp_Without_Waiting_For_Writes(byte[] bytes)
+        {
+            var (manager, _) = GetFixture();
+
+            var write = new TaskCompletionSource<bool>();
+
+            var c1 = new Mock<IMessageConnection>();
+            c1.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+            c1.Setup(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+                .Returns(write.Task);
+
+            var dict = manager.GetProperty<ConcurrentDictionary<string, Lazy<Task<IMessageConnection>>>>("ChildConnectionDictionary");
+            dict.TryAdd("c1", new Lazy<Task<IMessageConnection>>(() => Task.FromResult(c1.Object)));
+
+            using (manager)
+            {
+                var start = DateTime.UtcNow;
+
+                var broadcast = manager.BroadcastMessageAsync(bytes);
+
+                Assert.False(broadcast.IsCompleted);
+                Assert.InRange(manager.GetProperty<DateTime>("LastBroadcastTimestamp"), start, DateTime.UtcNow);
+
+                write.SetResult(true);
+                await broadcast;
+            }
+        }
+
         [Trait("Category", "ParentConnection_Disconnected")]
         [Theory(DisplayName = "ParentConnection_Disconnected cleans up"), AutoData]
         public void ParentConnection_Disconnected_Cleans_Up(string username, IPEndPoint endpoint, string message)
@@ -751,6 +799,25 @@ namespace Soulseek.Tests.Unit.Network
                 Assert.Null(manager.GetProperty<IMessageConnection>("ParentConnection"));
                 Assert.Equal(0, manager.BranchLevel);
                 Assert.Equal(string.Empty, manager.BranchRoot);
+            }
+        }
+
+        [Trait("Category", "ParentConnection_Disconnected")]
+        [Theory(DisplayName = "ParentConnection_Disconnected clears ParentAdoptionTimestamp"), AutoData]
+        public void ParentConnection_Disconnected_Clears_ParentAdoptionTimestamp(string username, IPEndPoint endpoint, string message)
+        {
+            var c = GetMessageConnectionMock(username, endpoint);
+
+            var (manager, _) = GetFixture();
+
+            using (manager)
+            {
+                manager.SetProperty("ParentConnection", c.Object);
+                manager.SetProperty("ParentAdoptionTimestamp", DateTime.UtcNow);
+
+                manager.InvokeMethod("ParentConnection_Disconnected", c.Object, new ConnectionDisconnectedEventArgs(message));
+
+                Assert.Null(manager.GetProperty<DateTime?>("ParentAdoptionTimestamp"));
             }
         }
 
@@ -3882,6 +3949,35 @@ namespace Soulseek.Tests.Unit.Network
         }
 
         [Trait("Category", "AddParentConnectionAsync")]
+        [Fact(DisplayName = "AddParentConnectionAsync updates status and releases lock if selection throws")]
+        internal async Task AddParentConnectionAsync_Updates_Status_And_Releases_Lock_If_Selection_Throws()
+        {
+            var (manager, mocks) = GetFixture();
+
+            mocks.Client.Setup(m => m.State)
+                .Returns(SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn);
+
+            var expected = new InvalidOperationException("foo");
+            mocks.Diagnostic.Setup(m => m.Info(It.Is<string>(s => s.StartsWith("Attempting to establish a new parent connection"))))
+                .Throws(expected);
+
+            var candidates = new List<(string Username, IPEndPoint IPEndPoint)>
+            {
+                ("foo", new IPEndPoint(IPAddress.None, 1)),
+            };
+
+            using (manager)
+            {
+                var ex = await Record.ExceptionAsync(() => manager.AddParentConnectionAsync(candidates));
+
+                Assert.Same(expected, ex);
+                Assert.Equal(1, manager.GetProperty<SemaphoreSlim>("ParentSyncRoot").CurrentCount);
+            }
+
+            mocks.ServerConnection.Verify(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Once);
+        }
+
+        [Trait("Category", "AddParentConnectionAsync")]
         [Fact(DisplayName = "AddParentConnectionAsync produces warning diagnostic, does not throw, and updates status if no candidates connect")]
         internal async Task AddParentConnectionAsync_Produces_Warning_Diagnostic_Does_Not_Throw_And_Updates_Status_If_No_Candidates_Connect()
         {
@@ -4351,7 +4447,15 @@ namespace Soulseek.Tests.Unit.Network
                 DistributedParentEventArgs actualArgs = default;
                 bool stateChangedFired = false;
 
-                manager.ParentAdopted += (sender, args) => actualArgs = args;
+                DateTime? timestampWhenAdopted = null;
+                var start = DateTime.UtcNow;
+
+                manager.ParentAdopted += (sender, args) =>
+                {
+                    actualArgs = args;
+                    timestampWhenAdopted = manager.GetProperty<DateTime?>("ParentAdoptionTimestamp");
+                };
+
                 manager.StateChanged += (sender, args) => stateChangedFired = true;
 
                 await manager.AddParentConnectionAsync(candidates);
@@ -4362,6 +4466,10 @@ namespace Soulseek.Tests.Unit.Network
                 Assert.Equal("foo1", actualArgs.BranchRoot);
 
                 Assert.True(stateChangedFired);
+
+                // the timestamp must already be set when the adoption is announced
+                Assert.NotNull(timestampWhenAdopted);
+                Assert.InRange(timestampWhenAdopted.Value, start, DateTime.UtcNow);
             }
         }
 
@@ -4542,6 +4650,191 @@ namespace Soulseek.Tests.Unit.Network
             }
 
             mocks.Diagnostic.Verify(m => m.Warning("No distributed parent connected.  Requesting a list of candidates.", null), Times.Never);
+        }
+
+        [Trait("Category", "Watchdog")]
+        [Theory(DisplayName = "Watchdog does not request candidates unless enabled, not a branch root, connected and logged in")]
+        [InlineData(false, false, SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn)]
+        [InlineData(true, true, SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn)]
+        [InlineData(true, false, SoulseekClientStates.Connected)]
+        [InlineData(true, false, SoulseekClientStates.LoggedIn)]
+        internal void Watchdog_Does_Not_Request_Candidates_Unless_Eligible(bool enabled, bool isBranchRoot, SoulseekClientStates state)
+        {
+            var (manager, mocks) = GetFixture(options: new SoulseekClientOptions(enableDistributedNetwork: enabled));
+            mocks.Client.Setup(m => m.State).Returns(state);
+
+            using (manager)
+            {
+                manager.SetProperty("IsBranchRoot", isBranchRoot);
+
+                manager.InvokeMethod("WatchdogTimer_Elapsed", null, null);
+            }
+
+            VerifyWatchdogWarning(mocks, Times.Never());
+        }
+
+        [Trait("Category", "Watchdog")]
+        [Theory(DisplayName = "Watchdog disconnects parent only when both adoption and last broadcast are older than 15 minutes")]
+        [InlineData(910, 910, true)]
+        [InlineData(910, 890, false)]
+        [InlineData(890, 910, false)]
+        [InlineData(890, 890, false)]
+        [InlineData(null, 910, false)]
+        internal void Watchdog_Disconnects_Parent_Only_When_Both_Timestamps_Are_Expired(int? adoptionAge, int broadcastAge, bool expected)
+        {
+            var (manager, mocks) = GetFixture();
+            mocks.Client.Setup(m => m.State).Returns(SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn);
+
+            var parent = GetMessageConnectionMock("parent", null);
+
+            using (manager)
+            {
+                SetParent(manager, parent, adoptionAge, broadcastAge);
+
+                manager.InvokeMethod("WatchdogTimer_Elapsed", null, null);
+            }
+
+            parent.Verify(m => m.Disconnect("Time since last search exceeded inactivity timeout of 15 minutes", null), expected ? Times.Once() : Times.Never());
+            parent.Verify(m => m.Disconnect(It.IsAny<string>(), It.IsAny<Exception>()), expected ? Times.Once() : Times.Never());
+
+            // we either still have a healthy parent, or have just disconnected it
+            VerifyWatchdogWarning(mocks, Times.Never());
+        }
+
+        [Trait("Category", "Watchdog")]
+        [Theory(DisplayName = "Watchdog requests candidates without disconnecting parent if parent is not connected")]
+        [InlineData(ConnectionState.Pending)]
+        [InlineData(ConnectionState.Connecting)]
+        [InlineData(ConnectionState.Disconnecting)]
+        [InlineData(ConnectionState.Disconnected)]
+        internal void Watchdog_Requests_Candidates_Without_Disconnecting_Parent_If_Parent_Is_Not_Connected(ConnectionState state)
+        {
+            var (manager, mocks) = GetFixture();
+            mocks.Client.Setup(m => m.State).Returns(SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn);
+
+            var parent = GetMessageConnectionMock("parent", null);
+            parent.Setup(m => m.State).Returns(state);
+
+            using (manager)
+            {
+                SetParent(manager, parent, adoptionAge: 910, broadcastAge: 910);
+
+                manager.InvokeMethod("WatchdogTimer_Elapsed", null, null);
+            }
+
+            parent.Verify(m => m.Disconnect(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
+            VerifyWatchdogWarning(mocks, Times.Once());
+        }
+
+        [Trait("Category", "Watchdog")]
+        [Fact(DisplayName = "Watchdog returns without requesting candidates after disconnecting parent")]
+        internal void Watchdog_Returns_Without_Requesting_Candidates_After_Disconnecting_Parent()
+        {
+            var (manager, mocks) = GetFixture();
+            mocks.Client.Setup(m => m.State).Returns(SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn);
+
+            var parent = GetMessageConnectionMock("parent", null);
+
+            // drop the state without raising Disconnected, so that anything sent to the server came from the watchdog itself
+            parent.Setup(m => m.Disconnect(It.IsAny<string>(), It.IsAny<Exception>()))
+                .Callback(() => parent.Setup(m => m.State).Returns(ConnectionState.Disconnected));
+
+            using (manager)
+            {
+                SetParent(manager, parent, adoptionAge: 910, broadcastAge: 910);
+
+                manager.InvokeMethod("WatchdogTimer_Elapsed", null, null);
+
+                Assert.False(manager.HasParent);
+            }
+
+            VerifyWatchdogWarning(mocks, Times.Never());
+            mocks.ServerConnection.Verify(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        [Trait("Category", "Watchdog")]
+        [Fact(DisplayName = "Watchdog disconnect tries cached candidates, then requests more from the server once")]
+        internal async Task Watchdog_Disconnect_Tries_Cached_Candidates_Then_Requests_More_From_The_Server_Once()
+        {
+            var (manager, mocks) = GetFixture();
+            mocks.Client.Setup(m => m.State).Returns(SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn);
+
+            var requested = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            mocks.ServerConnection.Setup(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+                .Callback<byte[], CancellationToken>((bytes, token) => requested.TrySetResult(bytes))
+                .Returns(Task.CompletedTask);
+
+            var candidate = new IPEndPoint(IPAddress.Loopback, 1);
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection("candidate", candidate, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Throws(new ConnectionException());
+
+            var parent = GetMessageConnectionMock("parent", null);
+            parent.Setup(m => m.Disconnect(It.IsAny<string>(), It.IsAny<Exception>()))
+                .Callback<string, Exception>((message, ex) =>
+                {
+                    parent.Setup(m => m.State).Returns(ConnectionState.Disconnected);
+                    parent.Raise(m => m.Disconnected += null, parent.Object, new ConnectionDisconnectedEventArgs(message));
+                });
+
+            using (manager)
+            {
+                SetParent(manager, parent, adoptionAge: 910, broadcastAge: 910);
+                manager.SetProperty("ParentCandidateList", new List<(string Username, IPEndPoint IPEndPoint)> { ("candidate", candidate) });
+
+                var handler = (EventHandler<ConnectionDisconnectedEventArgs>)Delegate.CreateDelegate(
+                    typeof(EventHandler<ConnectionDisconnectedEventArgs>),
+                    manager,
+                    typeof(DistributedConnectionManager).GetMethod("ParentConnection_Disconnected", BindingFlags.NonPublic | BindingFlags.Instance));
+
+                parent.Object.Disconnected += handler;
+
+                var disconnects = 0;
+                manager.ParentDisconnected += (sender, args) => disconnects++;
+
+                manager.InvokeMethod("WatchdogTimer_Elapsed", null, null);
+
+                Assert.Same(requested.Task, await Task.WhenAny(requested.Task, Task.Delay(10000)));
+
+                var haveNoParents = new HaveNoParentsCommand(true).ToByteArray();
+                var payload = await requested.Task;
+                Assert.Equal(haveNoParents, payload.Skip(payload.Length - haveNoParents.Length));
+
+                Assert.Equal(1, disconnects);
+                Assert.Null(manager.GetProperty<IMessageConnection>("ParentConnection"));
+                Assert.Null(manager.GetProperty<DateTime?>("ParentAdoptionTimestamp"));
+            }
+
+            mocks.ConnectionFactory.Verify(m => m.GetDistributedConnection("candidate", candidate, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()), Times.Once);
+            mocks.ServerConnection.Verify(m => m.WriteAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()), Times.Once);
+            VerifyWatchdogWarning(mocks, Times.Never());
+        }
+
+        [Trait("Category", "Watchdog")]
+        [Fact(DisplayName = "Watchdog timer runs every 15 minutes and disconnects an inactive parent")]
+        internal async Task Watchdog_Timer_Runs_Every_15_Minutes_And_Disconnects_An_Inactive_Parent()
+        {
+            var (manager, _) = GetFixture();
+
+            var disconnected = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var parent = GetMessageConnectionMock("parent", null);
+            parent.Setup(m => m.Disconnect(It.IsAny<string>(), It.IsAny<Exception>()))
+                .Callback(() => disconnected.TrySetResult(true));
+
+            using (manager)
+            {
+                var timer = manager.GetProperty<System.Timers.Timer>("WatchdogTimer");
+
+                Assert.True(timer.Enabled);
+                Assert.True(timer.AutoReset);
+                Assert.Equal(TimeSpan.FromMinutes(15).TotalMilliseconds, timer.Interval);
+
+                SetParent(manager, parent, adoptionAge: 910, broadcastAge: 910);
+
+                timer.Interval = 10;
+
+                Assert.Same(disconnected.Task, await Task.WhenAny(disconnected.Task, Task.Delay(10000)));
+            }
         }
 
         [Trait("Category", "GetBranchInformation")]
@@ -4768,6 +5061,20 @@ namespace Soulseek.Tests.Unit.Network
                 mocks.Diagnostic.Object);
 
             return (handler, mocks);
+        }
+
+        private static void SetParent(DistributedConnectionManager manager, Mock<IMessageConnection> parent, int? adoptionAge, int broadcastAge)
+        {
+            var now = DateTime.UtcNow;
+
+            manager.SetProperty("ParentConnection", parent.Object);
+            manager.SetProperty("ParentAdoptionTimestamp", adoptionAge.HasValue ? now.AddSeconds(-adoptionAge.Value) : (DateTime?)null);
+            manager.SetProperty("LastBroadcastTimestamp", now.AddSeconds(-broadcastAge));
+        }
+
+        private static void VerifyWatchdogWarning(Mocks mocks, Times times)
+        {
+            mocks.Diagnostic.Verify(m => m.Warning("No distributed parent connected.  Requesting a list of candidates.", It.IsAny<Exception>()), times);
         }
 
         private static Mock<IMessageConnection> GetMessageConnectionMock(string username, IPEndPoint endpoint)
