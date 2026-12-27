@@ -143,7 +143,7 @@ namespace Soulseek.Tests.Unit.Network
                 acceptDistributedChildren: false,
                 distributedChildLimit: 10)))
             {
-                using (var c = new DistributedConnectionManager(s))
+                using (var c = new DistributedConnectionManager(s, new ConnectionFactory()))
                 {
                     Assert.False(c.CanAcceptChildren);
                 }
@@ -159,7 +159,7 @@ namespace Soulseek.Tests.Unit.Network
                 acceptDistributedChildren: true,
                 distributedChildLimit: 10)))
             {
-                using (var c = new DistributedConnectionManager(s))
+                using (var c = new DistributedConnectionManager(s, new ConnectionFactory()))
                 {
                     Assert.False(c.CanAcceptChildren);
                 }
@@ -178,7 +178,7 @@ namespace Soulseek.Tests.Unit.Network
                 acceptDistributedChildren: true,
                 distributedChildLimit: 10)))
             {
-                using (var c = new DistributedConnectionManager(s))
+                using (var c = new DistributedConnectionManager(s, new ConnectionFactory()))
                 {
                     c.SetProperty("ParentConnection", parent.Object);
 
@@ -195,7 +195,7 @@ namespace Soulseek.Tests.Unit.Network
                 acceptDistributedChildren: false,
                 distributedChildLimit: 10)))
             {
-                using (var c = new DistributedConnectionManager(s))
+                using (var c = new DistributedConnectionManager(s, new ConnectionFactory()))
                 {
                     Assert.False(c.HasParent);
                 }
@@ -214,7 +214,7 @@ namespace Soulseek.Tests.Unit.Network
                 acceptDistributedChildren: false,
                 distributedChildLimit: 10)))
             {
-                using (var c = new DistributedConnectionManager(s))
+                using (var c = new DistributedConnectionManager(s, new ConnectionFactory()))
                 {
                     c.SetProperty("ParentConnection", conn.Object);
 
@@ -235,7 +235,7 @@ namespace Soulseek.Tests.Unit.Network
                 acceptDistributedChildren: false,
                 distributedChildLimit: 10)))
             {
-                using (var c = new DistributedConnectionManager(s))
+                using (var c = new DistributedConnectionManager(s, new ConnectionFactory()))
                 {
                     c.SetProperty("ParentConnection", conn.Object);
 
@@ -252,7 +252,7 @@ namespace Soulseek.Tests.Unit.Network
             {
                 DiagnosticEventArgs args = default;
 
-                using (var l = new DistributedConnectionManager(client))
+                using (var l = new DistributedConnectionManager(client, new ConnectionFactory()))
                 {
                     l.DiagnosticGenerated += (sender, e) => args = e;
 
@@ -269,7 +269,7 @@ namespace Soulseek.Tests.Unit.Network
         public void Does_Not_Throw_Raising_DiagnosticGenerated_If_No_Handlers_Bound(string message)
         {
             using (var client = new SoulseekClient(minorVersion: 9999, options: null))
-            using (var l = new DistributedConnectionManager(client))
+            using (var l = new DistributedConnectionManager(client, new ConnectionFactory()))
             {
                 var diagnostic = l.GetProperty<IDiagnosticFactory>("Diagnostic");
 
@@ -286,7 +286,7 @@ namespace Soulseek.Tests.Unit.Network
             var (manager, mocks) = GetFixture();
 
             using (manager)
-            using (var c = new DistributedConnectionManager(mocks.Client.Object))
+            using (var c = new DistributedConnectionManager(mocks.Client.Object, new ConnectionFactory()))
             {
                 var ex = Record.Exception(() => c.Dispose());
 

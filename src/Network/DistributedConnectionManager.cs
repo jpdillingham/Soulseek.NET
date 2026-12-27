@@ -58,12 +58,12 @@ namespace Soulseek.Network
         /// <param name="diagnosticFactory">The IDiagnosticFactory instance to use.</param>
         public DistributedConnectionManager(
             SoulseekClient soulseekClient,
-            IConnectionFactory connectionFactory = null,
+            IConnectionFactory connectionFactory,
             IDiagnosticFactory diagnosticFactory = null)
         {
             SoulseekClient = soulseekClient;
 
-            ConnectionFactory = connectionFactory ?? new ConnectionFactory();
+            ConnectionFactory = connectionFactory;
 
             Diagnostic = diagnosticFactory ??
                 new DiagnosticFactory(SoulseekClient.Options.MinimumDiagnosticLevel, (e) => DiagnosticGenerated?.Invoke(this, e));

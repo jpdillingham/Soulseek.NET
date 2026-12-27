@@ -48,12 +48,12 @@ namespace Soulseek.Network
         /// <param name="diagnosticFactory">The IDiagnosticFactory instance to use.</param>
         internal PeerConnectionManager(
             SoulseekClient soulseekClient,
-            IConnectionFactory connectionFactory = null,
+            IConnectionFactory connectionFactory,
             IDiagnosticFactory diagnosticFactory = null)
         {
             SoulseekClient = soulseekClient ?? throw new ArgumentNullException(nameof(soulseekClient));
 
-            ConnectionFactory = connectionFactory ?? new ConnectionFactory();
+            ConnectionFactory = connectionFactory;
 
             Diagnostic = diagnosticFactory ??
                 new DiagnosticFactory(SoulseekClient.Options.MinimumDiagnosticLevel, (e) => DiagnosticGenerated?.Invoke(this, e));

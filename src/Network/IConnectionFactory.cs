@@ -28,9 +28,9 @@ namespace Soulseek.Network
     using Soulseek.Network.Tcp;
 
     /// <summary>
-    ///     Creates connections.
+    ///     Creates connections, and disposes any that remain when the factory is disposed.
     /// </summary>
-    internal interface IConnectionFactory
+    internal interface IConnectionFactory : IDisposable
     {
         /// <summary>
         ///     Gets a distributed <see cref="IMessageConnection"/> with the specified parameters.
