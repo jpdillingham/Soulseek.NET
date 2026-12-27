@@ -454,42 +454,48 @@ namespace Soulseek.Network
 
                 if (successfulConnections.Count > 0)
                 {
-                    Diagnostic.Debug($"Successfully established {successfulConnections.Count} connections.");
-
-                    (ParentConnection, ParentBranchLevel, ParentBranchRoot) = successfulConnections[0];
-                    ParentAdoptionTimestamp = DateTime.UtcNow;
-
-                    Diagnostic.Debug($"Selected {ParentConnection.Username} as the best connection; branch root: {ParentBranchRoot}, branch level: {ParentBranchLevel}");
-
-                    ParentConnection.Disconnected += ParentConnection_Disconnected;
-                    ParentConnection.Disconnected -= ParentCandidateConnection_Disconnected;
-                    ParentConnection.MessageRead += SoulseekClient.DistributedMessageHandler.HandleMessageRead;
-                    ParentConnection.MessageWritten += SoulseekClient.DistributedMessageHandler.HandleMessageWritten;
-
-                    // there is a very small chance that a connection will disconnect between the time it was filtered above and before this code executes.
-                    // we may or may not have bound the parent disconnect handler in time, meaning we may or may not have fired ParentDisconnected prior to
-                    // firing ParentAdopted. this should be an extreme edge case and should self-correct, so this case is unhandled for the time being.
-                    // if this becomes more common (ParentDisconnected firing before ParentAdopted, or ParentAdopted firing but status not updating because !HasParent),
-                    // handle it here somewhere.
-                    Diagnostic.Debug($"Parent connection to {ParentConnection.Username} ({ParentConnection.IPEndPoint}) established. (type: {ParentConnection.Type}, id: {ParentConnection.Id})");
-                    Diagnostic.Info($"Adopted parent connection to {ParentConnection.Username} ({ParentConnection.IPEndPoint})");
-                    DemoteFromBranchRoot();
-                    ParentAdopted?.Invoke(this, new DistributedParentEventArgs(ParentConnection.Username, ParentConnection.IPEndPoint, ParentBranchLevel, ParentBranchRoot));
-                    StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
-
-                    await UpdateStatusAsync().ConfigureAwait(false);
-                    _ = BroadcastMessageAsync(GetBranchInformation()).ConfigureAwait(false);
-
-                    successfulConnections.Remove((ParentConnection, ParentBranchLevel, ParentBranchRoot));
-                    ParentCandidateList = successfulConnections.Select(c => (c.Connection.Username, c.Connection.IPEndPoint)).ToList();
-
-                    Diagnostic.Debug($"Connected parent candidates not selected: {(ParentCandidateList.Count > 0 ? string.Join(", ", ParentCandidateList.Select(p => p.Username)) : "<none>")}");
-
-                    foreach (var connection in successfulConnections.Select(c => c.Connection))
+                    try
                     {
-                        Diagnostic.Debug($"Disconnecting parent candidate connection to {connection.Username} ({connection.IPEndPoint})");
-                        connection.Disconnect("Not selected.");
-                        connection.Dispose();
+                        // proceed with the adoption of the first parent based on the sorting and filtering above
+                        Diagnostic.Debug($"Successfully established {successfulConnections.Count} connections.");
+
+                        (ParentConnection, ParentBranchLevel, ParentBranchRoot) = successfulConnections[0];
+                        ParentAdoptionTimestamp = DateTime.UtcNow;
+
+                        Diagnostic.Debug($"Selected {ParentConnection.Username} as the best connection; branch root: {ParentBranchRoot}, branch level: {ParentBranchLevel}");
+
+                        ParentConnection.Disconnected += ParentConnection_Disconnected;
+                        ParentConnection.Disconnected -= ParentCandidateConnection_Disconnected;
+                        ParentConnection.MessageRead += SoulseekClient.DistributedMessageHandler.HandleMessageRead;
+                        ParentConnection.MessageWritten += SoulseekClient.DistributedMessageHandler.HandleMessageWritten;
+
+                        // there is a very small chance that a connection will disconnect between the time it was filtered above and before this code executes.
+                        // we may or may not have bound the parent disconnect handler in time, meaning we may or may not have fired ParentDisconnected prior to
+                        // firing ParentAdopted. this should be an extreme edge case and should self-correct, so this case is unhandled for the time being.
+                        // if this becomes more common (ParentDisconnected firing before ParentAdopted, or ParentAdopted firing but status not updating because !HasParent),
+                        // handle it here somewhere.
+                        Diagnostic.Debug($"Parent connection to {ParentConnection.Username} ({ParentConnection.IPEndPoint}) established. (type: {ParentConnection.Type}, id: {ParentConnection.Id})");
+                        Diagnostic.Info($"Adopted parent connection to {ParentConnection.Username} ({ParentConnection.IPEndPoint})");
+                        DemoteFromBranchRoot();
+                        ParentAdopted?.Invoke(this, new DistributedParentEventArgs(ParentConnection.Username, ParentConnection.IPEndPoint, ParentBranchLevel, ParentBranchRoot));
+                        StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
+
+                        await UpdateStatusAsync().ConfigureAwait(false);
+                        _ = BroadcastMessageAsync(GetBranchInformation()).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        successfulConnections.RemoveAt(0);
+                        ParentCandidateList = successfulConnections.Select(c => (c.Connection.Username, c.Connection.IPEndPoint)).ToList();
+
+                        Diagnostic.Debug($"Connected parent candidates not selected: {(ParentCandidateList.Count > 0 ? string.Join(", ", ParentCandidateList.Select(p => p.Username)) : "<none>")}");
+
+                        foreach (var connection in successfulConnections.Select(c => c.Connection))
+                        {
+                            Diagnostic.Debug($"Disconnecting parent candidate connection to {connection.Username} ({connection.IPEndPoint})");
+                            connection.Disconnect("Not selected.");
+                            connection.Dispose();
+                        }
                     }
                 }
                 else

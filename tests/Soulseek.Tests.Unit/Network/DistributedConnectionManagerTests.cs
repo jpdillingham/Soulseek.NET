@@ -4136,6 +4136,76 @@ namespace Soulseek.Tests.Unit.Network
         }
 
         [Trait("Category", "AddParentConnectionAsync")]
+        [Theory(DisplayName = "AddParentConnectionAsync disposes unselected candidates if adoption throws"), AutoData]
+        internal async Task AddParentConnectionAsync_Disposes_Unselected_Candidates_If_Adoption_Throws(string localUser, string username1, IPEndPoint endpoint1, string username2, IPEndPoint endpoint2, Guid id1, Guid id2)
+        {
+            var (manager, mocks) = GetFixture();
+
+            var candidates = new List<(string Username, IPEndPoint IPEndPoint)>
+            {
+                (username1, endpoint1),
+                (username2, endpoint2),
+            };
+
+            mocks.Client.Setup(m => m.Username)
+                .Returns(localUser);
+            mocks.Client.Setup(m => m.State)
+                .Returns(SoulseekClientStates.Connected | SoulseekClientStates.LoggedIn);
+
+            // mocks for connection #1
+            var conn1 = GetMessageConnectionMock(username1, endpoint1);
+            conn1.Setup(m => m.Id)
+                .Returns(id1);
+            conn1.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username1, endpoint1, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn1.Object);
+
+            // mocks for connection #2
+            var conn2 = GetMessageConnectionMock(username2, endpoint2);
+            conn2.Setup(m => m.Id)
+                .Returns(id2);
+            conn2.Setup(m => m.State)
+                .Returns(ConnectionState.Connected);
+
+            mocks.ConnectionFactory.Setup(m => m.GetDistributedConnection(username2, endpoint2, It.IsAny<ConnectionOptions>(), It.IsAny<ITcpClient>()))
+                .Returns(conn2.Object);
+
+            // message mocks, to allow either connection to be established fully
+            var branchLevelWaitKey1 = new WaitKey(Constants.WaitKey.BranchLevelMessage, conn1.Object.Id);
+            var branchRootWaitKey1 = new WaitKey(Constants.WaitKey.BranchRootMessage, conn1.Object.Id);
+            var searchWaitKey1 = new WaitKey(Constants.WaitKey.SearchRequestMessage, conn1.Object.Id);
+            mocks.Waiter.Setup(m => m.Wait<int>(branchLevelWaitKey1, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.FromResult(0));
+            mocks.Waiter.Setup(m => m.Wait<string>(branchRootWaitKey1, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.FromResult("foo"));
+            mocks.Waiter.Setup(m => m.Wait(searchWaitKey1, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+
+            var branchLevelWaitKey2 = new WaitKey(Constants.WaitKey.BranchLevelMessage, conn2.Object.Id);
+            var branchRootWaitKey2 = new WaitKey(Constants.WaitKey.BranchRootMessage, conn2.Object.Id);
+            var searchWaitKey2 = new WaitKey(Constants.WaitKey.SearchRequestMessage, conn2.Object.Id);
+            mocks.Waiter.Setup(m => m.Wait<int>(branchLevelWaitKey2, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.FromResult(0));
+            mocks.Waiter.Setup(m => m.Wait<string>(branchRootWaitKey2, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.FromResult("foo"));
+            mocks.Waiter.Setup(m => m.Wait(searchWaitKey2, It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.Delay(5000)); // ensure conn1 completes first
+
+            using (manager)
+            {
+                manager.ParentAdopted += (sender, args) => throw new InvalidOperationException("subscriber");
+
+                await Assert.ThrowsAsync<InvalidOperationException>(() => manager.AddParentConnectionAsync(candidates));
+
+                Assert.Equal(username1, manager.Parent.Username);
+                conn1.Verify(m => m.Dispose(), Times.Never);
+                conn2.Verify(m => m.Dispose(), Times.Once);
+            }
+        }
+
+        [Trait("Category", "AddParentConnectionAsync")]
         [Theory(DisplayName = "AddParentConnectionAsync retains unselected candidates in ParentCandidateList"), AutoData]
         internal async Task AddParentConnectionAsync_Retains_Unselected_Candidates_In_ParentCandidateList(string localUser, string username1, IPEndPoint endpoint1, string username2, IPEndPoint endpoint2, Guid id1, Guid id2)
         {
