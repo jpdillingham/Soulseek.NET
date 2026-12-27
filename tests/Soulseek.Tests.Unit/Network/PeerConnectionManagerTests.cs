@@ -53,7 +53,7 @@ namespace Soulseek.Tests.Unit.Network
         [Fact(DisplayName = "Throws if no SoulseekClient given")]
         public void Throws_If_SoulseekClient_Given()
         {
-            var ex = Record.Exception(() => _ = new PeerConnectionManager(null));
+            var ex = Record.Exception(() => _ = new PeerConnectionManager(null, new ConnectionFactory()));
 
             Assert.NotNull(ex);
             Assert.IsType<ArgumentNullException>(ex);
@@ -68,7 +68,7 @@ namespace Soulseek.Tests.Unit.Network
             {
                 PeerConnectionManager c = default;
 
-                var ex = Record.Exception(() => c = new PeerConnectionManager(client));
+                var ex = Record.Exception(() => c = new PeerConnectionManager(client, new ConnectionFactory()));
 
                 Assert.Null(ex);
                 Assert.NotNull(c.GetProperty<IDiagnosticFactory>("Diagnostic"));
@@ -82,7 +82,7 @@ namespace Soulseek.Tests.Unit.Network
             var (manager, mocks) = GetFixture();
 
             using (manager)
-            using (var c = new PeerConnectionManager(mocks.Client.Object))
+            using (var c = new PeerConnectionManager(mocks.Client.Object, new ConnectionFactory()))
             {
                 var ex = Record.Exception(() => c.Dispose());
 
@@ -3174,7 +3174,7 @@ namespace Soulseek.Tests.Unit.Network
         internal void Diagnostic_Raises_DiagnosticGenerated()
         {
             using (var client = new SoulseekClient(minorVersion: 9999))
-            using (var manager = new PeerConnectionManager(client))
+            using (var manager = new PeerConnectionManager(client, new ConnectionFactory()))
             {
                 bool fired = false;
                 manager.DiagnosticGenerated += (o, e) => fired = true;
@@ -3191,7 +3191,7 @@ namespace Soulseek.Tests.Unit.Network
         internal void Diagnostic_Does_Not_Throw_If_DiagnosticGenerated_Not_Subscribed()
         {
             using (var client = new SoulseekClient(minorVersion: 9999))
-            using (var manager = new PeerConnectionManager(client))
+            using (var manager = new PeerConnectionManager(client, new ConnectionFactory()))
             {
                 var diag = manager.GetProperty<IDiagnosticFactory>("Diagnostic");
                 var ex = Record.Exception(() => diag.Info("test"));

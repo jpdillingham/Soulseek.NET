@@ -218,10 +218,10 @@ namespace Soulseek
 
             ConnectionFactory = connectionFactory ?? new ConnectionFactory();
 
-            PeerConnectionManager = peerConnectionManager ?? new PeerConnectionManager(this);
+            PeerConnectionManager = peerConnectionManager ?? new PeerConnectionManager(this, ConnectionFactory);
             PeerConnectionManager.DiagnosticGenerated += (sender, e) => DiagnosticGenerated?.Invoke(sender, e);
 
-            DistributedConnectionManager = distributedConnectionManager ?? new DistributedConnectionManager(this);
+            DistributedConnectionManager = distributedConnectionManager ?? new DistributedConnectionManager(this, ConnectionFactory);
             DistributedConnectionManager.DiagnosticGenerated += (sender, e) => DiagnosticGenerated?.Invoke(sender, e);
             DistributedConnectionManager.PromotedToBranchRoot += (sender, e) => PromotedToDistributedBranchRoot?.Invoke(this, e);
             DistributedConnectionManager.DemotedFromBranchRoot += (sender, e) => DemotedFromDistributedBranchRoot?.Invoke(this, e);
