@@ -3102,6 +3102,7 @@ namespace Soulseek
                     GlobalDownloadSemaphore.Dispose();
 
                     ServerConnection?.Dispose();
+                    ConnectionFactory.TryDispose();
 
                     UserEndPointSemaphoreCleanupTimer.Dispose();
                     UploadSemaphoreCleanupTimer.Dispose();
