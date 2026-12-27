@@ -24,14 +24,32 @@
 namespace Soulseek.Network
 {
     using System;
+    using System.Collections.Concurrent;
     using System.Net;
     using Soulseek.Network.Tcp;
 
     /// <summary>
-    ///     Creates connections.
+    ///     Creates connections, and disposes any that remain when the factory is disposed.
     /// </summary>
     internal sealed class ConnectionFactory : IConnectionFactory
     {
+        private ConcurrentDictionary<IConnection, byte> Connections { get; } = new ConcurrentDictionary<IConnection, byte>();
+        private bool Disposed { get; set; }
+
+        /// <summary>
+        ///     Disposes this instance and all remaining connections.
+        /// </summary>
+        public void Dispose()
+        {
+            // set this first; a connection created from here on is either in the dictionary below, or disposed by Track()
+            Disposed = true;
+
+            foreach (var connection in Connections.Keys)
+            {
+                connection.TryDispose();
+            }
+        }
+
         /// <summary>
         ///     Gets a distributed <see cref="IMessageConnection"/> with the specified parameters.
         /// </summary>
@@ -41,7 +59,7 @@ namespace Soulseek.Network
         /// <param name="tcpClient">The optional TcpClient instance to use.</param>
         /// <returns>The created connection.</returns>
         public IMessageConnection GetDistributedConnection(string username, IPEndPoint ipEndPoint, ConnectionOptions options = null, ITcpClient tcpClient = null) =>
-            new MessageConnection(username, ipEndPoint, options ?? new ConnectionOptions(), codeLength: 1, tcpClient);
+            Track(new MessageConnection(username, ipEndPoint, options ?? new ConnectionOptions(), codeLength: 1, tcpClient));
 
         /// <summary>
         ///     Gets a <see cref="IMessageConnection"/> with the specified parameters.
@@ -52,7 +70,7 @@ namespace Soulseek.Network
         /// <param name="tcpClient">The optional TcpClient instance to use.</param>
         /// <returns>The created connection.</returns>
         public IMessageConnection GetMessageConnection(string username, IPEndPoint ipEndPoint, ConnectionOptions options = null, ITcpClient tcpClient = null) =>
-            new MessageConnection(username, ipEndPoint, options ?? new ConnectionOptions(), tcpClient: tcpClient);
+            Track(new MessageConnection(username, ipEndPoint, options ?? new ConnectionOptions(), tcpClient: tcpClient));
 
         /// <summary>
         ///     Gets a <see cref="IMessageConnection"/> for use with a server connection and binds the specified event handlers
@@ -81,7 +99,7 @@ namespace Soulseek.Network
             connection.MessageRead += messageReadEventHandler;
             connection.MessageWritten += messageWrittenEventHandler;
 
-            return connection;
+            return Track(connection);
         }
 
         /// <summary>
@@ -92,6 +110,20 @@ namespace Soulseek.Network
         /// <param name="tcpClient">The optional TcpClient instance to use.</param>
         /// <returns>The created connection.</returns>
         public IConnection GetTransferConnection(IPEndPoint ipEndPoint, ConnectionOptions options = null, ITcpClient tcpClient = null) =>
-            new Connection(ipEndPoint, options ?? new ConnectionOptions(), tcpClient);
+            Track(new Connection(ipEndPoint, options ?? new ConnectionOptions(), tcpClient));
+
+        private T Track<T>(T connection)
+            where T : IConnection
+        {
+            Connections.TryAdd(connection, 0);
+            connection.Disconnected += (sender, args) => Connections.TryRemove((IConnection)sender, out _);
+
+            if (Disposed)
+            {
+                connection.TryDispose();
+            }
+
+            return connection;
+        }
     }
 }
