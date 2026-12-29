@@ -18,8 +18,10 @@
 namespace Soulseek.Tests.Unit.Messaging
 {
     using System;
+    using System.Linq;
     using System.Reflection;
     using System.Text;
+    using System.Threading.Tasks;
     using AutoFixture.Xunit2;
     using Soulseek.Messaging;
     using Xunit;
@@ -689,6 +691,52 @@ namespace Soulseek.Tests.Unit.Messaging
 
             Assert.Null(ex);
             Assert.Equal(1024 * 1024, reader.Payload.Length);
+        }
+
+        [Trait("Category", "Decompress")]
+        [Theory(DisplayName = "Decompress ignores bytes after the end of the compressed data")]
+        [InlineData(1)]
+        [InlineData(4)]
+        [InlineData(5000)]
+        public async Task Decompress_Ignores_Bytes_After_The_End_Of_The_Compressed_Data(int count)
+        {
+            var payload = new byte[1024];
+            new Random().NextBytes(payload);
+
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.InfoRequest)
+                .WriteBytes(payload)
+                .Compress()
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg.Concat(new byte[count]).ToArray());
+
+            // a regression here is an infinite loop, so run it in the background and give up after a while
+            var task = Task.Run(() => reader.Decompress());
+            var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(5)));
+
+            Assert.True(completed == task, "Decompress did not finish within 5 seconds");
+            await task;
+
+            Assert.Equal(payload, reader.Payload.ToArray());
+        }
+
+        [Trait("Category", "Decompress")]
+        [Fact(DisplayName = "Decompress throws MessageCompressionException when compressed data is truncated")]
+        public void Decompress_Throws_MessageCompressionException_When_Compressed_Data_Is_Truncated()
+        {
+            var msg = new MessageBuilder()
+                .WriteCode(MessageCode.Peer.InfoRequest)
+                .WriteString(Guid.NewGuid().ToString())
+                .Compress()
+                .Build();
+
+            var reader = new MessageReader<MessageCode.Peer>(msg.Take(msg.Length - 1).ToArray());
+
+            var ex = Record.Exception(() => reader.Decompress());
+
+            Assert.NotNull(ex);
+            Assert.IsType<MessageCompressionException>(ex);
         }
 
         [Trait("Category", "HasMoreData")]
