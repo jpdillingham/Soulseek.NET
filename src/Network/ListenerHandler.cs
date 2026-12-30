@@ -114,6 +114,10 @@ namespace Soulseek.Network
                             peerInit.Username,
                             connection).ConfigureAwait(false);
                     }
+                    else
+                    {
+                        throw new ConnectionException($"Unknown connection type '{peerInit.ConnectionType}' from {peerInit.Username} ({connection.IPEndPoint.Address}:{connection.IPEndPoint.Port}) (id: {connection.Id})");
+                    }
                 }
                 else if (PierceFirewall.TryFromByteArray(message, out var pierceFirewall))
                 {
