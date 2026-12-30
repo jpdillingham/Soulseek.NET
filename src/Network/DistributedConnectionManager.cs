@@ -249,6 +249,7 @@ namespace Soulseek.Network
             }
 
             Lazy<Task<IMessageConnection>> record = default;
+            var childAddedRaised = false;
 
             try
             {
@@ -279,6 +280,12 @@ namespace Soulseek.Network
                 if (collection.Remove(recordToRemove))
                 {
                     Diagnostic.Debug($"Successfully removed failed connection to {username} ({c.IPEndPoint})");
+                }
+
+                if (childAddedRaised && !ChildConnectionDictionary.ContainsKey(username))
+                {
+                    ChildDisconnected?.Invoke(this, new DistributedChildEventArgs(username, c.IPEndPoint));
+                    StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
                 }
 
                 throw new ConnectionException(msg, ex);
@@ -335,6 +342,11 @@ namespace Soulseek.Network
                             cachedConnection.Disconnect("Superseded.");
                             cachedConnection.Dispose();
                             superseded = true;
+
+                            // already raised for the first time; we don't raise disconnected when superseding
+                            // so one connected and one disconnected event are raised for the lifetime of the
+                            // child connection, regardless of how many times it is superseded
+                            childAddedRaised = true;
                         }
                         catch
                         {
@@ -355,6 +367,7 @@ namespace Soulseek.Network
                     {
                         ChildAdded?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
                         StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
+                        childAddedRaised = true;
                     }
 
                     _ = UpdateStatusEventuallyAsync().ConfigureAwait(false);
@@ -616,6 +629,7 @@ namespace Soulseek.Network
             }
 
             Lazy<Task<IMessageConnection>> record = default;
+            var childAddedRaised = false;
 
             try
             {
@@ -653,6 +667,12 @@ namespace Soulseek.Network
                 if (collection.Remove(recordToRemove))
                 {
                     Diagnostic.Debug($"Successfully removed failed connection to {r.Username} ({r.IPEndPoint})");
+                }
+
+                if (childAddedRaised && !ChildConnectionDictionary.ContainsKey(r.Username))
+                {
+                    ChildDisconnected?.Invoke(this, new DistributedChildEventArgs(r.Username, r.IPEndPoint));
+                    StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
                 }
 
                 throw new ConnectionException(msg, ex);
@@ -705,6 +725,7 @@ namespace Soulseek.Network
                     Diagnostic.Info($"Added child connection to {connection.Username} ({connection.IPEndPoint})");
                     ChildAdded?.Invoke(this, new DistributedChildEventArgs(connection.Username, connection.IPEndPoint));
                     StateChanged?.Invoke(this, DistributedNetworkInfo.FromDistributedConnectionManager(this));
+                    childAddedRaised = true;
 
                     _ = UpdateStatusEventuallyAsync().ConfigureAwait(false);
 
@@ -888,7 +909,7 @@ namespace Soulseek.Network
                 //   2) the task wasn't in state RanToCompletion when we checked, so something went wrong after the dictionary was updated,
                 //      but before the Lazy<> connection logic completed; this is the incomplete case
                 // we don't fire events for either case because the child is either still connected (superseded) or was never finalized (incomplete)
-                if (!isStored || !collection.Remove(recordToRemove))
+                if (!isStored || (!collection.Remove(recordToRemove) && ChildConnectionDictionary.ContainsKey(connection.Username)))
                 {
                     Diagnostic.Debug($"Superseded or incomplete child connection to {connection.Username} ({connection.IPEndPoint}) disconnected: {e.Message} (type: {connection.Type}, id: {connection.Id})");
                     connection.TryDispose();
