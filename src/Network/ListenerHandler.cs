@@ -79,6 +79,11 @@ namespace Soulseek.Network
                     // browse, or to send a file.
                     Diagnostic.Debug($"PeerInit for connection type {peerInit.ConnectionType} received from {peerInit.Username} ({connection.IPEndPoint.Address}:{SoulseekClient.Listener.Port}) (id: {connection.Id})");
 
+                    if (string.IsNullOrWhiteSpace(peerInit.Username))
+                    {
+                        throw new ConnectionException($"Missing username in PeerInit from {connection.IPEndPoint.Address}:{connection.IPEndPoint.Port} (id: {connection.Id})");
+                    }
+
                     if (peerInit.ConnectionType == Constants.ConnectionType.Peer)
                     {
                         await SoulseekClient.PeerConnectionManager.AddOrUpdateMessageConnectionAsync(

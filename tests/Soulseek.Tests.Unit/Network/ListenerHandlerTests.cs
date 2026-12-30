@@ -403,7 +403,39 @@ namespace Soulseek.Tests.Unit.Network
 
             handler.HandleConnection(null, mocks.Connection.Object);
 
-            mocks.Connection.Verify(m => m.Disconnect(It.IsAny<string>(), It.Is<ConnectionException>(ex => ex.Message.Contains("Unknown PeerInit connection type"))), Times.Once);
+            mocks.Connection.Verify(m => m.Disconnect(It.IsAny<string>(), It.Is<ConnectionException>(ex => ex.Message.Contains("Unknown connection type"))), Times.Once);
+            mocks.Connection.Verify(m => m.Dispose(), Times.Once);
+        }
+
+        [Trait("Category", "PeerInit")]
+        [Theory(DisplayName = "Disconnects and disposes connection on PeerInit with missing username")]
+        [InlineAutoData("", Constants.ConnectionType.Peer)]
+        [InlineAutoData("", Constants.ConnectionType.Transfer)]
+        [InlineAutoData("", Constants.ConnectionType.Distributed)]
+        [InlineAutoData(" ", Constants.ConnectionType.Peer)]
+        [InlineAutoData(" ", Constants.ConnectionType.Transfer)]
+        [InlineAutoData(" ", Constants.ConnectionType.Distributed)]
+        public void Disconnects_And_Disposes_Connection_On_PeerInit_With_Missing_Username(string username, string type, IPEndPoint endpoint, int token)
+        {
+            var (handler, mocks) = GetFixture(endpoint);
+
+            var message = new PeerInit(username, type, token);
+            var messageBytes = message.ToByteArray().AsSpan().Slice(4).ToArray();
+
+            mocks.Connection.Setup(m => m.ReadAsync(4, It.IsAny<CancellationToken>()))
+                .Returns(Task.FromResult(BitConverter.GetBytes(messageBytes.Length)));
+
+            mocks.Connection.Setup(m => m.ReadAsync(messageBytes.Length, It.IsAny<CancellationToken>()))
+                .Returns(Task.FromResult(messageBytes));
+
+            handler.HandleConnection(null, mocks.Connection.Object);
+
+            mocks.Connection.Verify(m => m.HandoffTcpClient(), Times.Never);
+            mocks.PeerConnectionManager.Verify(m => m.AddOrUpdateMessageConnectionAsync(It.IsAny<string>(), It.IsAny<IConnection>()), Times.Never);
+            mocks.PeerConnectionManager.Verify(m => m.GetTransferConnectionAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IConnection>()), Times.Never);
+            mocks.DistributedConnectionManager.Verify(m => m.AddOrUpdateChildConnectionAsync(It.IsAny<string>(), It.IsAny<IConnection>()), Times.Never);
+
+            mocks.Connection.Verify(m => m.Disconnect(It.IsAny<string>(), It.Is<ConnectionException>(ex => ex.Message.Contains("Missing username"))), Times.Once);
             mocks.Connection.Verify(m => m.Dispose(), Times.Once);
         }
 
