@@ -326,7 +326,12 @@ namespace Soulseek.Messaging.Handlers
 
                         try
                         {
-                            var parents = netInfo.Parents.Select(parent => (parent.Username, new IPEndPoint(parent.IPAddress, parent.Port)));
+                            // ignore any parents with an invalid port; if there's one in here this will throw and prevent
+                            // us from adopting a parent.
+                            var parents = netInfo.Parents
+                                .Where(parent => parent.Port >= IPEndPoint.MinPort && parent.Port <= IPEndPoint.MaxPort)
+                                .Select(parent => (parent.Username, new IPEndPoint(parent.IPAddress, parent.Port)));
+
                             await SoulseekClient.DistributedConnectionManager.AddParentConnectionAsync(parents).ConfigureAwait(false);
                         }
                         catch (Exception ex)
