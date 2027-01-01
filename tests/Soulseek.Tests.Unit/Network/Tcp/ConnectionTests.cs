@@ -1448,6 +1448,103 @@ namespace Soulseek.Tests.Unit.Network.Tcp
         }
 
         [Trait("Category", "Write")]
+        [Theory(DisplayName = "Write releases semaphores if Stream throws")]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task Write_Releases_Semaphores_If_Stream_Throws(bool disposeMidWrite)
+        {
+            var endpoint = new IPEndPoint(IPAddress.None, 0);
+            var streamWrite = new TaskCompletionSource<bool>();
+
+            using (var socket = new Socket(SocketType.Stream, ProtocolType.IP))
+            {
+                var s = new Mock<INetworkStream>();
+                s.Setup(m => m.WriteAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+                    .Returns(() => new ValueTask(streamWrite.Task));
+
+                var t = new Mock<ITcpClient>();
+                t.Setup(m => m.GetStream())
+                    .Returns(s.Object);
+                t.Setup(m => m.Client).Returns(socket);
+                t.Setup(m => m.Connected).Returns(true);
+
+                using (var c = new Connection(endpoint, new ConnectionOptions(writeQueueSize: 5), tcpClient: t.Object))
+                {
+                    var writeSemaphore = c.GetProperty<SemaphoreSlim>("WriteSemaphore");
+                    var writeQueueSemaphore = c.GetProperty<SemaphoreSlim>("WriteQueueSemaphore");
+
+                    var write = c.WriteAsync(new byte[] { 0x0 });
+
+                    Assert.Equal(0, writeSemaphore.CurrentCount);
+                    Assert.Equal(4, writeQueueSemaphore.CurrentCount);
+
+                    if (disposeMidWrite)
+                    {
+                        c.Dispose();
+                    }
+
+                    streamWrite.SetException(new IOException("The stream was closed"));
+
+                    await Assert.ThrowsAsync<ConnectionWriteException>(() => write);
+
+                    Assert.Equal(1, writeSemaphore.CurrentCount);
+                    Assert.Equal(5, writeQueueSemaphore.CurrentCount);
+                }
+            }
+        }
+
+        [Trait("Category", "Write")]
+        [Theory(DisplayName = "Queued writes throw ConnectionWriteException if disposed mid write")]
+        [InlineData(1)]
+        [InlineData(5)]
+        public async Task Queued_Writes_Throw_ConnectionWriteException_If_Disposed_Mid_Write(int queuedCount)
+        {
+            var endpoint = new IPEndPoint(IPAddress.None, 0);
+            var streamWrite = new TaskCompletionSource<bool>();
+
+            using (var socket = new Socket(SocketType.Stream, ProtocolType.IP))
+            {
+                var s = new Mock<INetworkStream>();
+                s.Setup(m => m.WriteAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+                    .Returns(() => new ValueTask(streamWrite.Task));
+
+                var t = new Mock<ITcpClient>();
+                t.Setup(m => m.GetStream())
+                    .Returns(s.Object);
+                t.Setup(m => m.Client).Returns(socket);
+                t.Setup(m => m.Connected).Returns(true);
+
+                using (var c = new Connection(endpoint, tcpClient: t.Object))
+                {
+                    // the first write holds the write semaphore until the stream write completes, and the rest wait for it
+                    var writes = new List<Task>();
+
+                    for (int i = 0; i < queuedCount + 1; i++)
+                    {
+                        writes.Add(c.WriteAsync(new byte[] { 0x0 }));
+                    }
+
+                    Assert.Equal(queuedCount + 1, c.WriteQueueDepth);
+
+                    c.Dispose();
+
+                    // fail the stream write *after* the connection is disposed, as the socket would
+                    streamWrite.SetException(new IOException("The stream was closed"));
+
+                    foreach (var write in writes)
+                    {
+                        var completed = await Task.WhenAny(write, Task.Delay(5000));
+
+                        Assert.True(completed == write, "Write did not complete after the connection was disposed");
+                        await Assert.ThrowsAsync<ConnectionWriteException>(() => write);
+                    }
+
+                    Assert.Equal(0, c.WriteQueueDepth);
+                }
+            }
+        }
+
+        [Trait("Category", "Write")]
         [Theory(DisplayName = "Write from stream does not throw given good input and if Stream does not throw"), AutoData]
         public async Task Write_From_Stream_Does_Not_Throw_Given_Good_Input_And_If_Stream_Does_Not_Throw(IPEndPoint endpoint)
         {
