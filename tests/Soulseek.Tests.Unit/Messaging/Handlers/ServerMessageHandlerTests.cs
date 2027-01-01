@@ -1186,6 +1186,68 @@ namespace Soulseek.Tests.Unit.Messaging.Handlers
         }
 
         [Trait("Category", "Message")]
+        [Theory(DisplayName = "Skips NetInfo parent candidates with an out of range port")]
+        [InlineData(-1)]
+        [InlineData(65536)]
+        [InlineData(int.MinValue)]
+        [InlineData(int.MaxValue)]
+        public void Skips_NetInfo_Parent_Candidates_With_An_Out_Of_Range_Port(int badPort)
+        {
+            List<(string Username, IPEndPoint IPEndPoint)> result = null;
+            var (handler, mocks) = GetFixture();
+
+            mocks.DistributedConnectionManager
+                .Setup(m => m.AddParentConnectionAsync(It.IsAny<IEnumerable<(string Username, IPEndPoint IPEndPoint)>>()))
+                .Callback<IEnumerable<(string Username, IPEndPoint IPEndPoint)>>(list => result = list.ToList())
+                .Returns(Task.CompletedTask);
+
+            var ip = IPAddress.Parse("1.2.3.4");
+            var ipBytes = ip.GetAddressBytes();
+            Array.Reverse(ipBytes);
+
+            var message = new MessageBuilder()
+                .WriteCode(MessageCode.Server.NetInfo)
+                .WriteInteger(3)
+                .WriteString("first").WriteBytes(ipBytes).WriteInteger(1)
+                .WriteString("bad").WriteBytes(ipBytes).WriteInteger(badPort)
+                .WriteString("last").WriteBytes(ipBytes).WriteInteger(2)
+                .Build();
+
+            handler.HandleMessageRead(null, message);
+
+            Assert.Equal(new[] { ("first", new IPEndPoint(ip, 1)), ("last", new IPEndPoint(ip, 2)) }, result);
+        }
+
+        [Trait("Category", "Message")]
+        [Theory(DisplayName = "Keeps NetInfo parent candidates with a port at the limit of the range")]
+        [InlineData(0)]
+        [InlineData(65535)]
+        public void Keeps_NetInfo_Parent_Candidates_With_A_Port_At_The_Limit_Of_The_Range(int port)
+        {
+            List<(string Username, IPEndPoint IPEndPoint)> result = null;
+            var (handler, mocks) = GetFixture();
+
+            mocks.DistributedConnectionManager
+                .Setup(m => m.AddParentConnectionAsync(It.IsAny<IEnumerable<(string Username, IPEndPoint IPEndPoint)>>()))
+                .Callback<IEnumerable<(string Username, IPEndPoint IPEndPoint)>>(list => result = list.ToList())
+                .Returns(Task.CompletedTask);
+
+            var ip = IPAddress.Parse("1.2.3.4");
+            var ipBytes = ip.GetAddressBytes();
+            Array.Reverse(ipBytes);
+
+            var message = new MessageBuilder()
+                .WriteCode(MessageCode.Server.NetInfo)
+                .WriteInteger(1)
+                .WriteString("user").WriteBytes(ipBytes).WriteInteger(port)
+                .Build();
+
+            handler.HandleMessageRead(null, message);
+
+            Assert.Equal(new[] { ("user", new IPEndPoint(ip, port)) }, result);
+        }
+
+        [Trait("Category", "Message")]
         [Theory(DisplayName = "Produces diagnostic on NetInfo Exception"), AutoData]
         public void Produces_Diagnostic_On_NetInfo_Exception(List<(string Username, IPEndPoint IPEndPoint)> parents)
         {
