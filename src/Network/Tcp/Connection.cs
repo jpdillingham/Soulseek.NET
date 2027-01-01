@@ -595,9 +595,6 @@ namespace Soulseek.Network.Tcp
                     WatchdogTimer.Dispose();
                     Stream?.Dispose();
 
-                    WriteSemaphore?.Dispose();
-                    WriteQueueSemaphore?.Dispose();
-
                     TcpClient?.Dispose();
                 }
 
@@ -813,11 +810,8 @@ namespace Soulseek.Network.Tcp
                 System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
 #endif
 
-                if (!Disposed)
-                {
-                    WriteQueueSemaphore.Release();
-                    WriteSemaphore.Release();
-                }
+                WriteQueueSemaphore.Release();
+                WriteSemaphore.Release();
             }
         }
     }
